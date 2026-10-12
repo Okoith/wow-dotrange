@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.2.2
+
+- Compatible with patch 12.1.5 (Interface 120105)
+- The addon version is shown in the settings
+
 ## 3.2.0
 
 - **M+ statistics per section:** the end-of-run window now lists every section in the order you played it, like WarpDeplete: trash, first boss, trash, second boss, and so on, each with its percentage in range and your best for that section. Trash counts towards the next boss you pull; trash after the last boss is a separate section. A wipe and the next attempt count as the same boss section.

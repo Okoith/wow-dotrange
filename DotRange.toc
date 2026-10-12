@@ -1,4 +1,4 @@
-## Interface: 120100
+## Interface: 120100, 120105
 ## Title: DotRange
 ## Notes: Shows the distance to your target as three colored boxes.
 ## Notes-deDE: Zeigt die Entfernung zum Ziel als drei farbige Boxen.

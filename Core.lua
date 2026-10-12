@@ -5,7 +5,14 @@ local L = ns.L
 
 local STATUS_INTERVAL = 1.0      -- Debug-Statuseintrag im Kampf (SPEC 3.8)
 
-ns.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "?"
+-- Version zur Laufzeit aus der TOC lesen (nie hart kodieren), Fallback "?"
+do
+  local ok, v = false, nil
+  if C_AddOns and C_AddOns.GetAddOnMetadata then
+    ok, v = pcall(C_AddOns.GetAddOnMetadata, ADDON_NAME, "Version")
+  end
+  ns.VERSION = (ok and type(v) == "string" and v ~= "") and v or "?"
+end
 
 ns.defaults = {
   profile = {
