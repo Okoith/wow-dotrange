@@ -1,6 +1,6 @@
 # CLAUDE.md – Arbeitsanweisung für DotRange
 
-Du überarbeitest das WoW-Addon **DotRange** (Retail 12.1.0, Interface `120100`) zu Version 3.0. Die fachliche Beschreibung steht in `SPEC.md`. Lies sie vollständig, bevor du Code schreibst.
+Du überarbeitest das WoW-Addon **DotRange** (Retail 12.1.7, Interface `120107`) zu Version 3.0. Die fachliche Beschreibung steht in `SPEC.md`. Lies sie vollständig, bevor du Code schreibst.
 
 ## Rollen
 

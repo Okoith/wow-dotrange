@@ -1,6 +1,6 @@
 # DotRange – Spezifikation v3.0
 
-Stand: 23.09.2026 · WoW Retail 12.1.0 (Interface `120100`)
+Stand: 23.09.2026 · WoW Retail 12.1.7 (Interface `120107`)
 
 ## 1. Ziel
 
@@ -93,7 +93,7 @@ Die Absicherung (`pcall`, Prüfung mit `issecretvalue`) bleibt trotzdem bestehen
 
 - Bibliotheken über `.pkgmeta` externals: LibStub, CallbackHandler-1.0, AceDB-3.0, AceDBOptions-3.0, AceGUI-3.0, AceConfig-3.0, LibEditMode (Quellen wie bei OwnDPS)
 - Alle API-Aufrufe in `pcall`, keine Rechnung oder Vergleiche mit Werten, die geheim sein können
-- TOC: `## Interface: 120100`, `## Version: @project-version@`, `## SavedVariables: DotRangeDB, DotRangeDebugLog`, `## SavedVariablesPerCharacter: DotRangeCharDB` (nur noch für die Migration)
+- TOC: `## Interface: 120107`, `## Version: @project-version@`, `## SavedVariables: DotRangeDB, DotRangeDebugLog`, `## SavedVariablesPerCharacter: DotRangeCharDB` (nur noch für die Migration)
 
 ## 6. Veröffentlichung
 
