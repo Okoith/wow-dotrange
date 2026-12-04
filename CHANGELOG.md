@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.3
+
+- Compatible with patch 12.1.7 (Interface 120107)
+
 ## 3.2.2
 
 - Compatible with patch 12.1.5 (Interface 120105)

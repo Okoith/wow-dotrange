@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/dotrange_logo.png" alt="DotRange logo" width="256"></p>
 
-World of Warcraft addon (Retail 12.1 and 12.1.5, Midnight) that shows the distance to your current target as three colored boxes. Made for melee classes and specializations, plus Devourer Demon Hunter.
+World of Warcraft addon (Retail 12.1.7, Midnight) that shows the distance to your current target as three colored boxes. Made for melee classes and specializations, plus Devourer Demon Hunter.
 
 | Boxes | Color (default) | Meaning |
 |---|---|---|
