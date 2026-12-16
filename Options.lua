@@ -108,6 +108,42 @@ local function buildOptions()
         type = "execute", order = 33, name = L["OPT_RESET_POSITION"], desc = L["OPT_RESET_POSITION_DESC"],
         func = function() ns.EditMode:ResetPosition() end,
       },
+      -- Sound beim Verlassen der Nahkampfreichweite (Sound.lua)
+      soundHeader = { type = "header", order = 40, name = L["OPT_SOUND"] },
+      soundEnabled = {
+        type = "toggle", order = 41, name = L["OPT_SOUND_LEFT"], desc = L["OPT_SOUND_LEFT_DESC"], width = "full",
+        arg = { "rangeSound", "enabled" }, get = get, set = set,
+      },
+      soundTargetChange = {
+        type = "toggle", order = 42, name = L["OPT_SOUND_TARGET_CHANGE"], desc = L["OPT_SOUND_TARGET_CHANGE_DESC"],
+        width = "full",
+        disabled = function() return not ns.db.profile.rangeSound.enabled end,
+        arg = { "rangeSound", "onTargetChange" }, get = get, set = set,
+      },
+      soundKit = {
+        type = "select", order = 43, name = L["OPT_SOUND_KIT"], desc = L["OPT_SOUND_KIT_DESC"],
+        values = function()
+          local values = {}
+          for _, key in ipairs(ns.Sound.KEYS) do values[key] = L["SOUND_" .. key] end
+          return values
+        end,
+        sorting = ns.Sound.KEYS,
+        arg = { "rangeSound", "sound" }, get = get, set = set,
+      },
+      soundChannel = {
+        type = "select", order = 44, name = L["OPT_SOUND_CHANNEL"], desc = L["OPT_SOUND_CHANNEL_DESC"],
+        values = function()
+          local values = {}
+          for _, channel in ipairs(ns.Sound.CHANNELS) do values[channel] = L["CHANNEL_" .. channel:upper()] end
+          return values
+        end,
+        sorting = ns.Sound.CHANNELS,
+        arg = { "rangeSound", "channel" }, get = get, set = set,
+      },
+      soundPreview = {
+        type = "execute", order = 45, name = L["OPT_SOUND_PREVIEW"], desc = L["OPT_SOUND_PREVIEW_DESC"],
+        func = function() ns.Sound:Preview() end,
+      },
       debugHeader = { type = "header", order = 90, name = L["OPT_DEBUG"] },
       debug = {
         type = "toggle", order = 91, name = L["OPT_DEBUG"], desc = L["OPT_DEBUG_DESC"], width = "full",

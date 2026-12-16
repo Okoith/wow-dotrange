@@ -18,6 +18,7 @@ Locales\deDE.lua
 Debug.lua
 Spells.lua
 Display.lua
+Sound.lua
 Stats.lua
 EditMode.lua
 Options.lua

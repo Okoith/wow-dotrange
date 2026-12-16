@@ -111,14 +111,23 @@ function Spells:CheckRange(spellID, unit)
   return inRange, false
 end
 
--- true, wenn mindestens ein Zauber der Liste in Reichweite ist
+-- true, wenn mindestens ein Zauber der Liste in Reichweite ist.
+-- Zweite Rückgabe (nur bei false): "secret" bzw. "error", wenn eine Prüfung geheim war
+-- oder fehlschlug, das false also unsicher ist (für Sound.lua). Die Anzeige nutzt nur
+-- die erste Rückgabe, ihr Verhalten bleibt unverändert.
 function Spells:AnyInRange(spellList, unit)
+  local uncertain
   for _, spellID in ipairs(spellList) do
-    local inRange, _, err = self:CheckRange(spellID, unit)
-    if err then ns.Debug:Error("IsSpellInRange", err) end
+    local inRange, secret, err = self:CheckRange(spellID, unit)
+    if err then
+      ns.Debug:Error("IsSpellInRange", err)
+      uncertain = uncertain or "error"
+    elseif secret then
+      uncertain = "secret"
+    end
     if inRange == true then return true end
   end
-  return false
+  return false, uncertain
 end
 
 -- Kennt der Charakter den Zauber? true/false, nil wenn die API fehlt oder fehlschlägt

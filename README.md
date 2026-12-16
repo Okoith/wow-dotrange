@@ -22,6 +22,7 @@ World of Warcraft addon (Retail 12.1.7, Midnight) that shows the distance to you
 - **Edit Mode:** move the display in WoW's Edit Mode, position saved per layout, scale slider, option to lock it; a sample with three green boxes is shown there
 - **Visibility:** always, only in combat, only in instances, or only in a group; optionally hidden in vehicles; always hidden during pet battles
 - **Target options:** hide without a target, show only for hostile targets
+- **Sound when leaving melee range:** optional sound in combat when your target leaves melee range, with a choice of sound and sound channel
 - **Automatic hiding** for classes and specializations without matching spells
 - **Appearance:** colors for every range level, inactive boxes and border; box size, border width, scale, opacity
 - **Profiles:** settings per character, copy them from another character
@@ -53,11 +54,12 @@ Alternatively, delete the whole `DotRange` folder before extracting the new vers
 - **Visibility:** always, only in combat, only in instances, or only in a group; optionally hidden in vehicles; always hidden during pet battles.
 - **Target:** optionally hidden without a target, and optionally only shown for hostile targets.
 - **Classes without matching spells:** if your character knows none of the spells below (for example a mage or a Beast Mastery hunter), the display is hidden automatically and the settings show a note. This is checked again when you change your specialization or talents.
+- **Sound when leaving melee range** (off by default): in combat, a sound plays when your target leaves melee range (3 boxes → fewer boxes). It never plays outside combat or in Edit Mode, and after a sound no further sound plays for 1 second. With *Also on target change* off (default), no sound plays if the range is lost because you changed your target, have no target, or your target died. Choose the sound and the sound channel (Master, Effects, Dialog) and test it with *Preview*.
 - **Profiles:** settings are stored per character; copy them from another character or reset them.
 
 ### Settings
 
-- **General:** hide without target, only for hostile targets, visibility, hide in vehicles, lock, reset position, debug mode
+- **General:** hide without target, only for hostile targets, visibility, hide in vehicles, lock, reset position, sound when leaving melee range (also on target change, sound, sound channel, preview), debug mode
 - **Appearance:** colors (melee, just outside, medium distance, inactive, border), box size, border width, scale, opacity
 - **M+ statistics:** record statistics, show window at the end of the run, show last run, overview per dungeon, reset statistics
 - **Profiles:** switch, copy from another character, reset
