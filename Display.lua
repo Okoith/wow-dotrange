@@ -141,13 +141,18 @@ function Display:Update()
   -- Bearbeitungsmodus: Muster mit drei grünen Boxen, unabhängig von Ziel und Regeln
   if self.editMode then
     last.hidden = false
+    last.uncertain = false
     content:Show()
     setBoxes(3, "melee")
     last.state = 3
     return 3
   end
 
-  local exists = safeCall("UnitExists", UnitExists, "target")
+  -- last.uncertain: "secret"/"error", wenn unklar ist, ob das Ziel in Nahkampfreichweite
+  -- ist (Ziel, Spieler-Prüfung oder Nahkampfzauber geheim bzw. pcall fehlgeschlagen).
+  -- Nur für Sound.lua; die Anzeige-Logik selbst ist unverändert.
+  local exists, existsSecret, existsFailed = safeCall("UnitExists", UnitExists, "target")
+  last.uncertain = (existsSecret and "secret") or (existsFailed and "error") or false
 
   local reason = hiddenReason(p, exists)
   last.hidden = reason or false
@@ -158,13 +163,24 @@ function Display:Update()
   end
   content:Show()
 
-  local isPlayer = exists and safeCall("UnitIsUnit", UnitIsUnit, "target", "player")
+  local isPlayer
+  if exists then
+    local isPlayerSecret, isPlayerFailed
+    isPlayer, isPlayerSecret, isPlayerFailed = safeCall("UnitIsUnit", UnitIsUnit, "target", "player")
+    if isPlayerSecret then last.uncertain = "secret" elseif isPlayerFailed then last.uncertain = "error" end
+  end
   local Spells = ns.Spells
   local state, colorKey
+  local inMelee = false
+  if exists == true and isPlayer ~= true then
+    local meleeUncertain
+    inMelee, meleeUncertain = Spells:AnyInRange(Spells.melee, "target")
+    if meleeUncertain then last.uncertain = meleeUncertain end
+  end
 
   if exists ~= true or isPlayer == true then
     state, colorKey = 0, nil
-  elseif Spells:AnyInRange(Spells.melee, "target") then
+  elseif inMelee then
     -- Nahkampf: alle 3 Boxen
     state, colorKey = 3, "melee"
   elseif Spells:AnyInRange(Spells.near, "target") then

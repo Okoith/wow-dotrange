@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Sound when leaving melee range** (off by default): in combat, DotRange can play a sound when your target leaves melee range (3 boxes → 2, 1 or 0 boxes). It never plays outside combat or in Edit Mode. After a sound, no further sound plays for 1 second.
+- **Also on target change** (off by default): when off, no sound plays if melee range is lost because you changed your target, have no target, or your target died. After a target change, only the next change in range counts.
+- Choose from six WoW sounds (Ready check, Raid warning, Boss emote warning, Boss whisper warning, Alarm clock, Map ping) and the sound channel (Master, Effects, Dialog), with a *Preview* button. If a sound is missing in the game, the Ready check sound is used.
+- Existing profiles keep working; the new settings start with their defaults.
+
 ## 3.2.3
 
 - Compatible with patch 12.1.7 (Interface 120107)

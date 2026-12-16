@@ -31,6 +31,12 @@ ns.defaults = {
     hostileOnly = false,     -- nur bei feindlichen Zielen (SPEC 3.6)
     visibility = "always",   -- "always" | "combat" | "instance" | "group" (SPEC 3.5)
     hideInVehicle = false,
+    rangeSound = {           -- Sound beim Verlassen der Nahkampfreichweite (Sound.lua)
+      enabled = false,
+      onTargetChange = false, -- auch bei Zielwechsel, Tod des Ziels oder ohne Ziel
+      sound = "READY_CHECK",  -- Schlüssel in SOUNDKIT (Sound.KEYS)
+      channel = "Master",     -- "Master" | "SFX" | "Dialog"
+    },
     scale = 1,
     position = { point = "CENTER", relPoint = "CENTER", x = 0, y = -150 },   -- bis 3.0.0-alpha.2; Startwert für Layouts
     layouts = {},            -- Position pro Bearbeitungsmodus-Layout (EditMode.lua)
@@ -189,6 +195,9 @@ function ns:Update()
     logStatus(state)
     if not ns.Display.editMode then logSpecRange(state) end
   end
+  -- Eigener pcall: ein Fehler im Sound darf Anzeige und Log nicht stören
+  local ok, err = pcall(ns.Sound.OnState, ns.Sound, state)
+  if not ok then ns.Debug:Error("Sound", err) end
 end
 
 local function safeUpdate()
@@ -345,6 +354,7 @@ end
 
 -- Zielregeln sofort anwenden, nicht erst beim nächsten Takt
 function handlers.PLAYER_TARGET_CHANGED()
+  ns.Sound:OnTargetChanged()   -- vor der Aktualisierung: Übergang zählt als Zielwechsel
   safeUpdate()
 end
 
