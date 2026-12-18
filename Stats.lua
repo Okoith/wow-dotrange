@@ -46,6 +46,9 @@ local lastTickTime
 local lastTickLog = 0
 local pendingWindow = false
 local resetRequestedAt
+-- Vorherige Bestwerte des zuletzt beendeten Laufs, nur zur Laufzeit (nicht gespeichert),
+-- für den Tooltip "Neuer Bestwert (vorher x)": { at = result.at, total = x, segments = { [key] = x } }
+local previousBests
 local ejNames                    -- [DungeonEncounterID] = Name aus dem Dungeonkompendium
 local ejSelected = false         -- EJ_SelectInstance in dieser Sitzung schon aufgerufen
 local lastBossesSignature
@@ -863,6 +866,7 @@ function Stats:EndRun(reason, silent)
     if run.instanceID then m.instanceID = run.instanceID end
     result.firstRun = m.runs == 0
     m.runs = m.runs + 1
+    previousBests = { at = result.at, segments = {} }
     for _, cat in ipairs(self.CATEGORIES) do
       local v = result.valid[cat] and result.pct[cat] or nil
       if v then
@@ -870,6 +874,7 @@ function Stats:EndRun(reason, silent)
         if old == nil or v > old then
           m.best[cat] = v
           result.newBest[cat] = old ~= nil   -- beim ersten Wert kein "Neuer Bestwert"
+          previousBests[cat] = old
         end
         m.sum[cat] = m.sum[cat] + v
         m.count[cat] = m.count[cat] + 1
@@ -892,6 +897,7 @@ function Stats:EndRun(reason, silent)
       if v then
         if s.best == nil or v > s.best then
           seg.newBest = s.best ~= nil
+          previousBests.segments[seg.key] = s.best
           s.best = v
         end
         s.sum = s.sum + v
@@ -1187,6 +1193,112 @@ local function createWindow()
   return f
 end
 
+---------------------------------------------------------------------------
+-- Tooltip je Abschnitt und für den Gesamtwert. Werte aus dem Ergebnis und den bereits
+-- gespeicherten Daten des Dungeons (Bestwert, Summe, Anzahl); fehlt ein Wert, entfällt
+-- die Zeile. Rückgabe von TooltipLines: Liste von { text, r, g, b } (erste = Überschrift).
+---------------------------------------------------------------------------
+
+local WHITE, GRAY, GOLD, GREEN = { 1, 1, 1 }, { 0.8, 0.8, 0.8 }, { 1, 0.82, 0 }, { 0.2, 1, 0.6 }
+
+local function addLine(lines, text, color)
+  lines[#lines + 1] = { text, color[1], color[2], color[3] }
+end
+
+-- seg = nil: Gesamtwert
+function Stats.TooltipLines(result, seg)
+  local lines = {}
+  local m = result.mapID and charDB().mplus[result.mapID]
+  local this, valid, best, avg, count, newBest, prev, tooShort
+
+  if seg then
+    local s = m and m.segments and m.segments[seg.key]
+    valid = seg.valid == true and seg.pct ~= nil
+    this = valid and seg.pct or nil
+    tooShort = not seg.valid and seg.pct ~= nil
+    best = (s and s.best) or seg.best
+    count = s and s.count or nil
+    if s and (s.count or 0) > 0 then avg = round1(s.sum / s.count) end
+    newBest = seg.newBest == true
+    prev = previousBests and previousBests.at == result.at and previousBests.segments[seg.key] or nil
+    local name = seg.name or (seg.kind == "boss" and "?" or L["STATS_TRASH_LINE"])
+    addLine(lines, name, seg.kind == "boss" and WHITE or GRAY)
+  else
+    valid = result.valid.total == true and result.pct.total ~= nil
+    this = valid and result.pct.total or nil
+    best = result.best.total
+    avg = result.avg.total
+    count = m and m.count and m.count.total or nil
+    newBest = result.newBest.total == true
+    prev = previousBests and previousBests.at == result.at and previousBests.total or nil
+    addLine(lines, L["STATS_TT_TOTAL"], WHITE)
+  end
+
+  if tooShort then
+    addLine(lines, L["STATS_TT_TOO_SHORT"], GRAY)
+  elseif this then
+    addLine(lines, L["STATS_TT_THIS_RUN"]:format(coloredPct(this)), WHITE)
+  end
+
+  -- erster gewerteter Lauf: dieser Wert ist der einzige gespeicherte
+  if result.rated and valid and count == 1 then
+    addLine(lines, L["STATS_FIRST_RUN"], GREEN)
+  else
+    if best then addLine(lines, L["STATS_TT_BEST"]:format(formatPct(best)), WHITE) end
+    if avg then addLine(lines, L["STATS_TT_AVG"]:format(formatPct(avg)), WHITE) end
+  end
+
+  local runs = seg and count or result.runs
+  if runs == 1 then
+    addLine(lines, L["STATS_RUN_ONE"], GRAY)
+  elseif type(runs) == "number" and runs > 1 then
+    addLine(lines, L["STATS_RUNS"]:format(runs), GRAY)
+  end
+
+  if newBest then
+    if prev then
+      addLine(lines, L["STATS_TT_NEW_BEST_PREV"]:format(formatPct(prev)), GOLD)
+    else
+      addLine(lines, L["STATS_TT_NEW_BEST"], GOLD)
+    end
+  end
+  return lines
+end
+
+local function showTooltip(hover)
+  local ok, err = pcall(function()
+    local data = hover.data
+    if not data then return end
+    local lines = Stats.TooltipLines(data.result, data.seg)
+    GameTooltip:SetOwner(hover, "ANCHOR_RIGHT")
+    for _, l in ipairs(lines) do GameTooltip:AddLine(l[1], l[2], l[3], l[4]) end
+    GameTooltip:Show()
+  end)
+  if not ok then ns.Debug:Error("Stats:Tooltip", err) end
+end
+
+local function hideTooltip(hover)
+  local ok, owner = pcall(GameTooltip.GetOwner, GameTooltip)
+  if ok and owner == hover then GameTooltip:Hide() end
+end
+
+-- Unsichtbarer Maus-Frame über einer Zeile. Ziehen wird an das Fenster weitergegeben,
+-- damit es sich auch an den Zeilen verschieben lässt.
+local function createHover(f)
+  local hover = CreateFrame("Frame", nil, f)
+  hover:EnableMouse(true)
+  hover:RegisterForDrag("LeftButton")
+  hover:SetScript("OnEnter", showTooltip)
+  hover:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  hover:SetScript("OnHide", hideTooltip)
+  hover:SetScript("OnDragStart", function() f:StartMoving() end)
+  hover:SetScript("OnDragStop", function()
+    local onStop = f:GetScript("OnDragStop")
+    if onStop then onStop(f) end
+  end)
+  return hover
+end
+
 -- Abschnittszeile holen bzw. anlegen: Name, "neu", Prozent, Spur, Balken, Bestwert-Strich, Hinweis
 local function getRow(f, i)
   local row = f.rows[i]
@@ -1208,6 +1320,7 @@ local function getRow(f, i)
   row.best:SetColorTexture(0.91, 0.9, 0.87, 1)
   row.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   row.hint:SetJustifyH("LEFT")
+  row.hover = createHover(f)
   f.rows[i] = row
   return row
 end
@@ -1220,6 +1333,8 @@ local function hideRow(row)
   row.fill:Hide()
   row.best:Hide()
   row.hint:Hide()
+  row.hover:Hide()
+  row.hover.data = nil
 end
 
 -- Prozentwert (0-100) als x-Position auf der Spur
@@ -1297,6 +1412,12 @@ local function placeSegment(f, row, seg, y)
   end
 
   local bottom = barY - BAR_H
+  -- Maus-Frame über Name, Prozent und Balken
+  row.hover:ClearAllPoints()
+  row.hover:SetPoint("TOPLEFT", f, "TOPLEFT", PAD - 4, y + 2)
+  row.hover:SetPoint("RIGHT", f, "RIGHT", -(PAD - 4), 0)
+  row.hover:SetHeight(y + 2 - (bottom - 3))
+  row.hover:Show()
   return bottom - SEG_GAP
 end
 
@@ -1370,13 +1491,24 @@ function Stats:ShowWindow(result)
     -- Bestwert · Schnitt · Anzahl Läufe
     anchorFull(f.compare, f, y)
     f.compare:SetText(compareLine(result))
+
+    -- Maus-Frame über Gesamtzahl, Satz und Vergleichszeile (Tooltip mit den Gesamtwerten)
+    if not f.heroHover then f.heroHover = createHover(f) end
+    f.heroHover:ClearAllPoints()
+    f.heroHover:SetPoint("TOPLEFT", f, "TOPLEFT", PAD - 4, y + HERO_H + 4)
+    f.heroHover:SetPoint("RIGHT", f, "RIGHT", -(PAD - 4), 0)
+    f.heroHover:SetHeight(HERO_H + 4 + LINE)
+    f.heroHover.data = { result = result }
+    f.heroHover:Show()
     y = y - LINE - 4
 
     -- Abschnitte in Laufreihenfolge (Läufe vor 3.2.0 haben keine)
     local used = 0
     for _, seg in ipairs(result.segments or {}) do
       used = used + 1
-      y = placeSegment(f, getRow(f, used), seg, y)
+      local row = getRow(f, used)
+      y = placeSegment(f, row, seg, y)
+      row.hover.data = { result = result, seg = seg }
     end
     for i = used + 1, #f.rows do hideRow(f.rows[i]) end
 
