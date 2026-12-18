@@ -37,3 +37,11 @@ Die getesteten Fakten zu Midnight stehen in OwnDPS `SPEC.md`, Abschnitt 10. Sie 
 3. **Bearbeitungsmodus:** LibEditMode wie bei OwnDPS inkl. Muster-Anzeige. Version `3.0.0-alpha.3`.
 
 Nach jedem Meilenstein: Pull Request mit kurzer Testanleitung für Dominique.
+
+## Regeln für Doku und Release (dauerhaft, gilt für alle Aufgaben)
+
+- `CHANGELOG.md`, `README.md` und Release-Texte ausschließlich auf Englisch, einheitlicher Stil.
+- `CHANGELOG.md` und Release-Texte beschreiben nur Änderungen für Nutzer, gegliedert in **Added / Changed / Fixed**. Keine Testanweisungen, keine internen Testschritte, keine Hinweise an Dominique oder den Koordinator, keine Debug-Details.
+- Testanweisungen für Dominique gehören nur in die Zusammenfassung des Pull Requests bzw. die Antwort an Dominique, nie in Repo-Dateien, die veröffentlicht werden.
+- Bei jeder Änderung am Changelog die bestehenden Einträge prüfen: Testanweisungen oder deutsche Texte in sauberes Englisch ohne Testanweisungen umschreiben und das in der Zusammenfassung des Pull Requests auflisten.
+- `## Version` in der TOC nie anfassen (`@project-version@`, wird vom Packager gefüllt).

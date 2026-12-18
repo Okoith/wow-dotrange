@@ -6,6 +6,7 @@ package-as: DotRange
 # - AceDB/AceDBOptions/AceGUI/AceConfig: WowAce-SVN laut Ace3-README,
 #   Ace3 r1403 enthält Korrekturen für WoW 12.1 (Ace3 changelog.txt)
 # - LibEditMode: Wiki-Seite "Embedding" von p3lim-wow/LibEditMode
+# - LibSharedMedia-3.0: WowAce-SVN, Pfad wie in HolyAlert (dort im Spiel getestet)
 externals:
   libs/LibStub:
     url: https://repos.wowace.com/wow/libstub/trunk
@@ -15,6 +16,7 @@ externals:
   libs/AceDBOptions-3.0: https://repos.wowace.com/wow/ace3/trunk/AceDBOptions-3.0
   libs/AceGUI-3.0: https://repos.wowace.com/wow/ace3/trunk/AceGUI-3.0
   libs/AceConfig-3.0: https://repos.wowace.com/wow/ace3/trunk/AceConfig-3.0
+  libs/LibSharedMedia-3.0: https://repos.wowace.com/wow/libsharedmedia-3-0/trunk/LibSharedMedia-3.0
   libs/LibEditMode:
     url: https://github.com/p3lim-wow/LibEditMode
     tag: latest
