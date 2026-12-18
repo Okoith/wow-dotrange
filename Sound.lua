@@ -16,29 +16,45 @@ local _, ns = ...
 local Sound = {}
 ns.Sound = Sound
 
+local L = ns.L
 local issecret = issecretvalue or function() return false end
 
 local LOCK_SECONDS = 1.0
 local MELEE = 3
-local FALLBACK_KEY = "READY_CHECK"
 local DEFAULT_CHANNEL = "Master"
 
--- Auswahlliste. Alle Schlüssel stehen in SOUNDKIT, Quelle:
--- github.com/Gethe/wow-ui-source, Interface/AddOns/Blizzard_SharedXML/Mainline/SoundKitConstants.lua
--- (Branch live, Commit ff5f9e7 "12.1.7 (71423)"). Zur Laufzeit wird trotzdem geprüft,
--- ob der Schlüssel existiert, sonst Rückfall auf READY_CHECK.
-Sound.KEYS = {
-  "READY_CHECK",                  -- = 8960, SoundKitConstants.lua; auch warcraft.wiki.gg API:PlaySound
-  "RAID_WARNING",                 -- = 8959, SoundKitConstants.lua
-  "RAID_BOSS_EMOTE_WARNING",      -- = 12197, SoundKitConstants.lua
-  "UI_RAID_BOSS_WHISPER_WARNING", -- = 37666, SoundKitConstants.lua
-  "ALARM_CLOCK_WARNING_3",        -- = 12889, SoundKitConstants.lua
-  "MAP_PING",                     -- = 3175, SoundKitConstants.lua
-}
+-- Soundquellen wie in HolyAlert (Sounds.lua). Gespeichert wird nur ein Schlüssel (Text),
+-- nie ein geheimer Wert:
+--   "kit:<NAME>"  WoW-Sound über SOUNDKIT.<NAME>
+--   "lsm:<name>"  bei LibSharedMedia-3.0 registrierter Sound
+-- Eigene Sounddateien gibt es nicht.
+Sound.FALLBACK_KEY = "kit:READY_CHECK"
+local FALLBACK_KEY = Sound.FALLBACK_KEY
 
--- Tonkanäle laut warcraft.wiki.gg API:PlaySound (Master, Music, SFX, Ambience, Dialog);
--- angeboten werden Master, SFX und Dialog.
-Sound.CHANNELS = { "Master", "SFX", "Dialog" }
+-- LibSharedMedia ist optional (embeds.xml, .pkgmeta). Ohne LSM werden nur WoW-Sounds angeboten.
+local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
+Sound.LSM = LSM
+
+-- WoW-Sounds, dieselbe Liste wie HolyAlert. Alle Namen stehen in SoundKitConstants.lua,
+-- github.com/Gethe/wow-ui-source, Interface/AddOns/Blizzard_SharedXML/Mainline/SoundKitConstants.lua
+-- (Branch live, geprüft 2026-12-18): RAID_WARNING = 8959, READY_CHECK = 8960,
+-- ALARM_CLOCK_WARNING_2 = 12867, ALARM_CLOCK_WARNING_3 = 12889,
+-- RAID_BOSS_EMOTE_WARNING = 12197, PVP_THROUGH_QUEUE = 8459.
+-- Angeboten wird nur, was zur Laufzeit in SOUNDKIT als Zahl existiert.
+Sound.SOUNDKITS = {
+  "RAID_WARNING",
+  "READY_CHECK",
+  "ALARM_CLOCK_WARNING_2",
+  "ALARM_CLOCK_WARNING_3",
+  "RAID_BOSS_EMOTE_WARNING",
+  "PVP_THROUGH_QUEUE",
+}
+local offeredKit = {}
+for _, name in ipairs(Sound.SOUNDKITS) do offeredKit[name] = true end
+
+-- Tonkanäle laut warcraft.wiki.gg API:PlaySound und API:PlaySoundFile
+-- (Master, Music, SFX, Ambience, Dialog), Reihenfolge wie in HolyAlert.
+Sound.CHANNELS = { "Master", "SFX", "Dialog", "Music", "Ambience" }
 
 local validChannel = {}
 for _, channel in ipairs(Sound.CHANNELS) do validChannel[channel] = true end
@@ -56,40 +72,143 @@ local function now()
   return nil
 end
 
--- SOUNDKIT[key] prüfen, sonst READY_CHECK. Rückgabe: soundKitID, verwendeter Schlüssel
-function Sound:Resolve(key)
+---------------------------------------------------------------------------
+-- Auflösen und Auswahlliste
+---------------------------------------------------------------------------
+
+local function soundKitID(name)
   local kit = SOUNDKIT
   if type(kit) ~= "table" then return nil end
-  local id = type(key) == "string" and kit[key] or nil
-  if id ~= nil and not issecret(id) and type(id) == "number" then return id, key end
-  id = kit[FALLBACK_KEY]
-  if id ~= nil and not issecret(id) and type(id) == "number" then return id, FALLBACK_KEY end
+  local id = kit[name]
+  if id == nil or issecret(id) or type(id) ~= "number" then return nil end
+  return id
+end
+
+-- LSM:Fetch mit noDefault = true liefert nil, wenn der Name nicht registriert ist
+-- (LibSharedMedia-3.0.lua, lib:Fetch). Rückgabe: Pfad oder FileDataID, sonst nil.
+local function lsmFetch(name)
+  if not LSM then return nil end
+  local ok, data = pcall(LSM.Fetch, LSM, LSM.MediaType.SOUND, name, true)
+  if not ok then
+    ns.Debug:Error("LSM:Fetch", data)
+    return nil
+  end
+  if issecret(data) then return nil end
+  if type(data) ~= "string" and type(data) ~= "number" then return nil end
+  return data
+end
+
+local function kitLabel(name)
+  return L["SOUND_KIT"]:format(L["KIT_" .. name])
+end
+
+local function lsmLabel(name)
+  return L["SOUND_LSM"]:format(name)
+end
+
+-- Rückgabe: source ("kit" | "lsm"), Wert (SoundKit-ID bzw. Pfad/FileDataID), Anzeigename.
+-- nil, wenn der Schlüssel nicht (mehr) auflösbar ist.
+function Sound:Resolve(key)
+  if type(key) ~= "string" then return nil end
+  local source, value = key:match("^(%a+):(.+)$")
+  if source == "kit" then
+    local id = offeredKit[value] and soundKitID(value)
+    if id then return "kit", id, kitLabel(value) end
+  elseif source == "lsm" then
+    local data = lsmFetch(value)
+    if data then return "lsm", data, lsmLabel(value) end
+  end
   return nil
 end
 
--- Spielt einen Sound. Rückgabe: gespielt (bool), Grund falls nicht, verwendeter Schlüssel
+-- Auswahlliste: erst WoW-Sounds, dann LSM-Sounds (von LSM alphabetisch sortiert).
+-- Rückgabe: Liste von { key = ..., label = ... }
+function Sound:List()
+  local list = {}
+  for _, name in ipairs(self.SOUNDKITS) do
+    if soundKitID(name) then
+      list[#list + 1] = { key = "kit:" .. name, label = kitLabel(name) }
+    end
+  end
+  if LSM then
+    local ok, names = pcall(LSM.List, LSM, LSM.MediaType.SOUND)
+    if ok and type(names) == "table" then
+      for _, name in ipairs(names) do
+        -- "None" ist Stille (LSM registriert dafür den Wert 1)
+        if type(name) == "string" and name ~= "None" and lsmFetch(name) then
+          list[#list + 1] = { key = "lsm:" .. name, label = lsmLabel(name) }
+        end
+      end
+    elseif not ok then
+      ns.Debug:Error("LSM:List", names)
+    end
+  end
+  return list
+end
+
+-- Migration alter Werte ohne Präfix (bis 3.3.0 stand dort der SOUNDKIT-Name):
+-- in der neuen WoW-Liste -> "kit:<NAME>", sonst -> FALLBACK_KEY.
+-- Werte mit Präfix bleiben, wie sie sind. Rückgabe: neuer Schlüssel, geändert (bool)
+function Sound.MigrateKey(key)
+  if type(key) == "string" and key:match("^%a+:.+$") then return key, false end
+  if type(key) == "string" and offeredKit[key] then return "kit:" .. key, true end
+  return FALLBACK_KEY, true
+end
+
+-- Profil migrieren (beim Laden und nach Profilwechsel, -kopie oder -reset)
+function Sound:MigrateProfile(reason)
+  local cfg = ns.db and ns.db.profile and ns.db.profile.rangeSound
+  if type(cfg) ~= "table" then return end
+  local old = cfg.sound
+  local new, changed = self.MigrateKey(old)
+  if not changed then return end
+  cfg.sound = new
+  ns.Debug:Add("rangeSoundMigration", {
+    reason = reason, profile = ns.db:GetCurrentProfile(), old = old, new = new,
+  })
+end
+
+---------------------------------------------------------------------------
+-- Abspielen: PlaySound für SOUNDKIT, PlaySoundFile für LSM, beides in pcall.
+---------------------------------------------------------------------------
+
+-- Spielt einen Sound. Unbekannter oder nicht auflösbarer Schlüssel: Rückfall auf
+-- FALLBACK_KEY mit Debug-Eintrag. Rückgabe: gespielt (bool), Grund falls nicht,
+-- tatsächlich verwendeter Schlüssel, Quelle ("kit" | "lsm")
 function Sound:Play(key, channel)
-  local id, usedKey = self:Resolve(key)
-  if not id then return false, "noSoundKit" end
+  local usedKey = key
+  local source, value = self:Resolve(key)
+  if not source then
+    usedKey = FALLBACK_KEY
+    source, value = self:Resolve(FALLBACK_KEY)
+    ns.Debug:Add("rangeSoundFallback", { key = key, fallback = FALLBACK_KEY, resolved = source ~= nil })
+  end
+  if not source then return false, "noSound" end
   if not validChannel[channel] then channel = DEFAULT_CHANNEL end
-  local ok, success = pcall(PlaySound, id, channel)
+
+  local ok, success
+  if source == "kit" then
+    ok, success = pcall(PlaySound, value, channel)
+  else
+    ok, success = pcall(PlaySoundFile, value, channel)
+  end
   if not ok then
-    ns.Debug:Error("PlaySound", success)
-    return false, "error", usedKey
+    ns.Debug:Error(source == "kit" and "PlaySound" or "PlaySoundFile", success)
+    return false, "error", usedKey, source
   end
-  -- Rückgabe laut API-Doku: success (bool). Geheim oder unbekannt: als gespielt werten.
+  -- Rückgabe laut API-Doku: willPlay (bool). Geheim oder unbekannt: als gespielt werten.
   if not issecret(success) and success == false then
-    return false, "playSoundFalse", usedKey
+    return false, "playSoundFalse", usedKey, source
   end
-  return true, nil, usedKey
+  return true, nil, usedKey, source
 end
 
 -- Button "Vorschau" in den Einstellungen
 function Sound:Preview()
   local cfg = ns.db.profile.rangeSound
-  local played, why, usedKey = self:Play(cfg.sound, cfg.channel)
+  local played, why, usedKey, source = self:Play(cfg.sound, cfg.channel)
   ns.Debug:Add("rangeSoundPreview", {
-    sound = cfg.sound, used = usedKey, channel = cfg.channel, played = played, why = why,
+    sound = cfg.sound, used = usedKey, source = source, channel = cfg.channel, played = played, why = why,
   })
 end
 
@@ -117,7 +236,7 @@ end
 local function leftMelee(oldState, newState, targetPending, uncertain)
   local cfg = ns.db.profile.rangeSound
   local reason, reasonUnclear = cause(targetPending)
-  local played, usedKey = false, nil
+  local played, usedKey, source = false, nil, nil
   local why
 
   if not cfg.enabled then
@@ -137,7 +256,7 @@ local function leftMelee(oldState, newState, targetPending, uncertain)
     elseif lastPlayed and t - lastPlayed < LOCK_SECONDS then
       why = "lock"
     else
-      played, why, usedKey = Sound:Play(cfg.sound, cfg.channel)
+      played, why, usedKey, source = Sound:Play(cfg.sound, cfg.channel)
       if played then lastPlayed = t end
     end
   end
@@ -151,7 +270,9 @@ local function leftMelee(oldState, newState, targetPending, uncertain)
     hidden = ns.Display.last.hidden,
     played = played,
     why = why,
-    sound = played and usedKey or nil,
+    sound = cfg.sound,                -- eingestellter Schlüssel
+    source = source,                  -- "kit" | "lsm" (nur wenn abgespielt wurde)
+    key = usedKey,                    -- tatsächlich gespielter Schlüssel (nach Rückfall)
     channel = played and cfg.channel or nil,
   })
 end

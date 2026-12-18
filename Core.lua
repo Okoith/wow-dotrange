@@ -34,8 +34,8 @@ ns.defaults = {
     rangeSound = {           -- Sound beim Verlassen der Nahkampfreichweite (Sound.lua)
       enabled = false,
       onTargetChange = false, -- auch bei Zielwechsel, Tod des Ziels oder ohne Ziel
-      sound = "READY_CHECK",  -- Schlüssel in SOUNDKIT (Sound.KEYS)
-      channel = "Master",     -- "Master" | "SFX" | "Dialog"
+      sound = "kit:READY_CHECK", -- "kit:<SOUNDKIT-Name>" | "lsm:<LSM-Name>" (Sound.lua)
+      channel = "Master",     -- "Master" | "SFX" | "Dialog" | "Music" | "Ambience"
     },
     scale = 1,
     position = { point = "CENTER", relPoint = "CENTER", x = 0, y = -150 },   -- bis 3.0.0-alpha.2; Startwert für Layouts
@@ -213,7 +213,9 @@ function ns:Refresh()
   safeUpdate()
 end
 
-function ns:OnProfileChanged()
+function ns:OnProfileChanged(event)
+  -- Kopierte oder gewechselte Profile können noch alte Soundschlüssel ohne Präfix enthalten
+  ns.Sound:MigrateProfile(event or "profileChanged")
   ns:Refresh()
   ns.EditMode:Refresh()
   ns.Options:Notify()
@@ -285,6 +287,7 @@ function handlers.ADDON_LOADED(name)
   ns.db.RegisterCallback(ns, "OnProfileReset", "OnProfileReset")
   ns.Debug:Init()
   ns.migrated = migrateCharDB()
+  ns.Sound:MigrateProfile("load")   -- Soundschlüssel bis 3.3.0 ohne Präfix (Sound.lua)
   ns.Options:Init()
 end
 

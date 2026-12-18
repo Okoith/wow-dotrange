@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- **LibSharedMedia sounds:** the sound for leaving melee range can now also be any sound that other addons register with LibSharedMedia. The list shows WoW sounds first, then LibSharedMedia sounds.
+- Two more sound channels: Music and Ambience.
+
+### Changed
+
+- The WoW sounds on offer are now Raid Warning, Ready Check, Alarm Clock 2, Alarm Clock 3, Raid Boss Emote and PvP Queue Ready. Sounds that are not available in the game are not listed.
+- Map ping and Boss whisper warning are no longer available. If you had selected one of them, Ready Check is used instead. Your other sound settings are kept.
+- If the selected sound can no longer be played (for example because the addon that provided it was removed), Ready Check is played instead, and the settings show the sound as *missing*.
+
+## 3.3.0
+
 - **Sound when leaving melee range** (off by default): in combat, DotRange can play a sound when your target leaves melee range (3 boxes → 2, 1 or 0 boxes). It never plays outside combat or in Edit Mode. After a sound, no further sound plays for 1 second.
 - **Also on target change** (off by default): when off, no sound plays if melee range is lost because you changed your target, have no target, or your target died. After a target change, only the next change in range counts.
 - Choose from six WoW sounds (Ready check, Raid warning, Boss emote warning, Boss whisper warning, Alarm clock, Map ping) and the sound channel (Master, Effects, Dialog), with a *Preview* button. If a sound is missing in the game, the Ready check sound is used.
@@ -39,17 +52,16 @@
 
 ## 3.1.0-alpha.1
 
-Test build.
+Pre-release.
 
 - **Devourer Demon Hunter:** the new ranged Devourer specialization gets its own range levels: 3 boxes with Consume in range (25 yd), 2 boxes with Disrupt (30 yd), 1 box with Voidblade (35 yd). Beyond 35 yd, all boxes are inactive. For the other Demon Hunter specializations nothing changes; Disrupt stays in their melee list.
 - DotRange is now made for melee classes and specializations, plus Devourer Demon Hunter.
 - Range levels are chosen per specialization and updated when you change your specialization.
 - Automatic hiding and `/dotrange check` take the Devourer range levels into account; `/dotrange check` also shows the current specialization.
-- Debug mode logs the specialization ID and, for Devourer, the result of each range check.
 
 ## 3.0.1
 
-- CurseForge project ID added, automatic uploads to CurseForge.
+- DotRange is now available on CurseForge.
 
 ## 3.0.0
 
@@ -84,7 +96,7 @@ DotRange 3.0 keeps the familiar three boxes and range logic of 2.1 and brings a 
 
 ## 3.0.0-alpha.2
 
-Test build for milestone 2.
+Pre-release.
 
 - New settings menu under *Settings > AddOns > DotRange* (AceConfig), opened with `/dotrange`. All changes apply immediately. The old settings window has been removed.
 - Profiles: switch, copy from another character, or reset (AceDBOptions).
@@ -96,16 +108,16 @@ Test build for milestone 2.
 
 ## 3.0.0-alpha.1
 
-Test build for milestone 1. The display works as in 2.1.
+Pre-release. The display works as in 2.1.
 
 - The addon is now split into several files and uses AceDB-3.0 for its settings (still per character by default).
 - Settings from 2.x (`DotRangeCharDB`) are taken over automatically on the first start. The old data is kept and only marked as migrated.
 - English is the default language, German is included as a translation.
 - `/dotrange` now opens the settings. `/dotrange help` lists the commands. Showing and hiding the display with `/dotrange` has been removed.
 - The previous chat output of `/dotrange debug` is now `/dotrange check`.
-- New debug mode (`/dotrange debug on|off|clear|status`, off by default). It writes a log to the SavedVariables (`DotRangeDebugLog`, at most 5000 entries): version, build, class, specialization, known spells, combat start and end, instance changes, errors, and once per second in combat the range result of every spell. Protected ("secret") values are never stored, only marked as `<SECRET>`.
+- New debug mode (`/dotrange debug on|off|clear|status`, off by default) that writes a log to the SavedVariables. Protected ("secret") values are never stored.
 - All range and unit checks are protected against errors and secret values.
-- Release packaging with the BigWigs packager (GitHub release on tag `v*`).
+- Releases are published as a zip file that includes all required libraries.
 - License: MIT.
 
 ## 2.1

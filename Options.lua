@@ -48,6 +48,28 @@ local function setColor(info, r, g, b)
 end
 
 ---------------------------------------------------------------------------
+-- Soundauswahl: Werte und Reihenfolge aus ns.Sound:List() (erst WoW, dann LSM), wie in
+-- HolyAlert. Ein gespeicherter Schlüssel, der nicht mehr in der Liste ist (z. B. Addon mit
+-- LSM-Sounds entfernt), erscheint als "<Name> (missing)", damit das Dropdown nicht leer ist.
+-- Er wird nicht überschrieben; beim Abspielen greift der Rückfall auf kit:READY_CHECK.
+---------------------------------------------------------------------------
+
+local function soundValues()
+  local values, sorting = {}, {}
+  for _, entry in ipairs(ns.Sound:List()) do
+    values[entry.key] = entry.label
+    sorting[#sorting + 1] = entry.key
+  end
+  local current = ns.db.profile.rangeSound.sound
+  if current ~= nil and values[current] == nil then
+    local name = tostring(current):match("^%a+:(.+)$") or tostring(current)
+    values[current] = L["SOUND_MISSING"]:format(name)
+    sorting[#sorting + 1] = current
+  end
+  return values, sorting
+end
+
+---------------------------------------------------------------------------
 -- Optionstabelle
 ---------------------------------------------------------------------------
 
@@ -122,12 +144,9 @@ local function buildOptions()
       },
       soundKit = {
         type = "select", order = 43, name = L["OPT_SOUND_KIT"], desc = L["OPT_SOUND_KIT_DESC"],
-        values = function()
-          local values = {}
-          for _, key in ipairs(ns.Sound.KEYS) do values[key] = L["SOUND_" .. key] end
-          return values
-        end,
-        sorting = ns.Sound.KEYS,
+        width = "double",
+        values = function() return (soundValues()) end,
+        sorting = function() return select(2, soundValues()) end,
         arg = { "rangeSound", "sound" }, get = get, set = set,
       },
       soundChannel = {
