@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/dotrange_logo.png" alt="DotRange logo" width="256"></p>
 
-World of Warcraft addon (Retail 12.1.7, Midnight) that shows the distance to your current target as three colored boxes. Made for melee classes and specializations, plus Devourer Demon Hunter.
+World of Warcraft addon (Retail 12.1.7, Midnight) that shows the distance to your current target in three range levels: as colored boxes (default), as a level bar or as rings. Made for melee classes and specializations, plus Devourer Demon Hunter.
 
 | Boxes | Color (default) | Meaning |
 |---|---|---|
@@ -17,16 +17,18 @@ World of Warcraft addon (Retail 12.1.7, Midnight) that shows the distance to you
 
 ## Features
 
-- **Three boxes** for melee range, medium distance and "visible but far away", with class-specific range checks
+- **Three range levels** for melee range, medium distance and "visible but far away", with class-specific range checks
+- **Display styles:** boxes (default), a level bar with optional text below it (Melee, Medium, Visible), or three rings around a center point with melee range on the inside
 - **Devourer Demon Hunter:** own range levels for the ranged Devourer specialization (25, 30 and 35 yd)
-- **Edit Mode:** move the display in WoW's Edit Mode, position saved per layout, scale slider, option to lock it; a sample with three green boxes is shown there
+- **Edit Mode:** move the display in WoW's Edit Mode, position saved per layout, scale slider, option to lock it; a sample of the selected style at melee range is shown there
 - **Visibility:** always, only in combat, only in instances, or only in a group; optionally hidden in vehicles; always hidden during pet battles
 - **Target options:** hide without a target, show only for hostile targets
 - **Sound when leaving melee range:** optional sound in combat when your target leaves melee range; choose a WoW sound or any LibSharedMedia sound, and the sound channel
+- **Flash when leaving melee range:** optional visual signal with the same rules as the sound: the boxes pulse white, the level bar shakes, the rings send out a red ring
 - **Automatic hiding** for classes and specializations without matching spells
-- **Appearance:** colors for every range level, inactive boxes and border; box size, border width, scale, opacity
+- **Appearance:** display style, colors for every range level, inactive level and border; size, border width, scale, opacity
 - **Profiles:** settings per character, copy them from another character
-- **Mythic+ statistics:** at the end of a Mythic+ run, a small window shows how much of your combat time your target was in range, per section (trash, each boss) and in total, compared with your best and average in that dungeon
+- **Mythic+ statistics:** at the end of a Mythic+ run, a small window shows how much of your combat time your target was in range: the total as a large number, then every section (trash, each boss) as a bar with a marker for your best, compared with your best and average in that dungeon
 - **Languages:** English and German
 
 ## Installation
@@ -50,18 +52,20 @@ Alternatively, delete the whole `DotRange` folder before extracting the new vers
 
 - **Settings:** type `/dotrange` or open *Settings > AddOns > DotRange*. Changes apply immediately. The settings cannot be opened during combat.
 - **Position:** open WoW's Edit Mode (*Esc > Edit Mode*) and drag the DotRange frame. Clicking it opens a dialog with a scale slider and a *More settings* button. The position is saved per Edit Mode layout. With *Lock* enabled, the frame cannot be moved, not even in Edit Mode. Outside Edit Mode, mouse clicks always go through the display.
-- **Edit Mode preview:** in Edit Mode the display always shows three green boxes, regardless of target, visibility rules and automatic hiding, so you can place it without a target.
+- **Edit Mode preview:** in Edit Mode the display always shows the selected style at melee range, regardless of target, visibility rules and automatic hiding, so you can place it without a target.
+- **Display style:** under *Appearance*, choose *Boxes* (default), *Level bar* or *Rings*. All styles use the same range levels, colors, size, scale, opacity and border. For the level bar, *Show text* (on by default) adds the current level below the bar; without a target, no text is shown.
 - **Visibility:** always, only in combat, only in instances, or only in a group; optionally hidden in vehicles; always hidden during pet battles.
 - **Target:** optionally hidden without a target, and optionally only shown for hostile targets.
 - **Classes without matching spells:** if your character knows none of the spells below (for example a mage or a Beast Mastery hunter), the display is hidden automatically and the settings show a note. This is checked again when you change your specialization or talents.
 - **Sound when leaving melee range** (off by default): in combat, a sound plays when your target leaves melee range (3 boxes → fewer boxes). It never plays outside combat or in Edit Mode, and after a sound no further sound plays for 1 second. With *Also on target change* off (default), no sound plays if the range is lost because you changed your target, have no target, or your target died. Choose the sound and the sound channel (Master, Effects, Dialog, Music, Ambience; default Master) and test it with *Preview*.
+- **Flash when leaving melee range** (off by default): the display flashes under the same rules as the sound, and you can switch the sound and the flash on and off separately. *Also on target change* applies to both, and after a sound or flash nothing plays for 1 second. Test it with *Preview flash*.
 - **Sounds:** the list shows WoW sounds first (Raid Warning, Ready Check, Alarm Clock 2, Alarm Clock 3, Raid Boss Emote, PvP Queue Ready), then every sound that other addons register with LibSharedMedia (for example the SharedMedia addon). If the selected sound is no longer available, Ready Check is played instead.
 - **Profiles:** settings are stored per character; copy them from another character or reset them.
 
 ### Settings
 
-- **General:** hide without target, only for hostile targets, visibility, hide in vehicles, lock, reset position, sound when leaving melee range (also on target change, sound, sound channel, preview), debug mode
-- **Appearance:** colors (melee, just outside, medium distance, inactive, border), box size, border width, scale, opacity
+- **General:** hide without target, only for hostile targets, visibility, hide in vehicles, lock, reset position, leaving melee range (sound, flash, also on target change, sound, sound channel, preview, preview flash), debug mode
+- **Appearance:** display style, show text (level bar), colors (melee, just outside, medium distance, inactive, border), size, border width, scale, opacity
 - **M+ statistics:** record statistics, show window at the end of the run, show last run, overview per dungeon, reset statistics
 - **Profiles:** switch, copy from another character, reset
 

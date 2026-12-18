@@ -1,6 +1,7 @@
 local ADDON_NAME, ns = ...
 
--- Anzeige: drei Boxen, Logik unverändert aus 2.1 (SPEC Abschnitt 2).
+-- Anzeige: Stufenlogik unverändert aus 2.1 (SPEC Abschnitt 2), gezeichnet in einem von
+-- drei Stilen (Boxen, Stufenleiste, Ringe).
 -- Werte, die geheim sein könnten, werden nie verglichen: Unit-Abfragen laufen über
 -- safeCall, das bei Fehler oder Secret Value nil liefert.
 --
@@ -10,7 +11,7 @@ local ADDON_NAME, ns = ...
 -- Show/Hide von content ist daher auch im Kampf erlaubt.
 --
 -- Verschoben wird nur im WoW-Bearbeitungsmodus (EditMode.lua). Dort ist die Anzeige
--- immer sichtbar und zeigt als Muster drei grüne Boxen (SPEC 3.4).
+-- immer sichtbar und zeigt den gewählten Stil als Muster in der Stufe "Nahkampf" (SPEC 3.4).
 
 local Display = {}
 ns.Display = Display
@@ -20,10 +21,19 @@ local issecret = issecretvalue or function() return false end
 local BOX_COUNT = 3
 local GAP = 4
 local UPDATE_INTERVAL = 0.1
+local MEDIA = "Interface\\AddOns\\" .. ADDON_NAME .. "\\media\\"
+
+-- Anzeigestile (Einstellung "Anzeigestil"). Die Stufenlogik in Display:Update ist für
+-- alle Stile gleich; ein Stil zeichnet nur den Zustand (0-3) mit der Farbe der Stufe.
+Display.STYLES = { "boxes", "bar", "rings" }
+local validStyle = { boxes = true, bar = true, rings = true }
 
 local frame, content
 local boxes = {}
-local lastCount, lastColorKey  -- zuletzt gezeichneter Zustand
+local styles = {}       -- Container je Stil: styles.boxes, styles.bar, styles.rings
+local flashGroups = {}  -- AnimationGroup je Stil für das Aufblinken
+local currentStyle = "boxes"
+local lastCount, lastColorKey, lastStyle  -- zuletzt gezeichneter Zustand
 
 -- Ergebnis der letzten Aktualisierung, für das Debug-Log
 Display.last = { state = 0 }
@@ -44,42 +54,138 @@ function Display:GetFrame()
   return frame
 end
 
+function Display.GetStyle()
+  return currentStyle
+end
+
 ---------------------------------------------------------------------------
--- Boxen
+-- Zeichnen: activeCount = Zustand 0-3, colorKey = Farbe der Stufe (nil = keine)
 ---------------------------------------------------------------------------
 
-local function setBoxes(activeCount, colorKey)
-  if not boxes[1] then return end
-  if activeCount == lastCount and colorKey == lastColorKey then return end
-  lastCount, lastColorKey = activeCount, colorKey
+-- Text der Stufenleiste je Zustand (ohne Ziel kein Text)
+local BAR_TEXT = { [3] = "BAR_TEXT_MELEE", [2] = "BAR_TEXT_NEAR", [1] = "BAR_TEXT_FAR" }
 
+local function paint(activeCount, colorKey)
+  if activeCount == lastCount and colorKey == lastColorKey and currentStyle == lastStyle then return end
   local colors = ns.db.profile.colors
   local c   = colorKey and colors[colorKey] or colors.off
   local off = colors.off
-  for i = 1, BOX_COUNT do
-    local col = (i <= activeCount) and c or off
-    boxes[i].bg:SetColorTexture(col.r, col.g, col.b, 1.0)
+
+  if currentStyle == "bar" then
+    local bar = styles.bar
+    if not bar then return end
+    for i = 1, BOX_COUNT do
+      local col = (i <= activeCount) and c or off
+      bar.segs[i]:SetColorTexture(col.r, col.g, col.b, 1.0)
+    end
+    local key = BAR_TEXT[activeCount]
+    bar.text:SetText(key and ns.L[key] or "")
+    bar.text:SetTextColor(c.r, c.g, c.b, 1.0)
+  elseif currentStyle == "rings" then
+    local rings = styles.rings
+    if not rings then return end
+    -- ring1 = innen (Nahkampf, ab Zustand 3), ring3 = außen (ab Zustand 1)
+    for i = 1, BOX_COUNT do
+      local col = (activeCount >= BOX_COUNT + 1 - i) and c or off
+      rings.ring[i]:SetVertexColor(col.r, col.g, col.b, 1.0)
+    end
+  else
+    if not boxes[1] then return end
+    for i = 1, BOX_COUNT do
+      local col = (i <= activeCount) and c or off
+      boxes[i].bg:SetColorTexture(col.r, col.g, col.b, 1.0)
+    end
   end
+  lastCount, lastColorKey, lastStyle = activeCount, colorKey, currentStyle
 end
 
-local function rebuildBoxes()
-  local p    = ns.db.profile
+---------------------------------------------------------------------------
+-- Aufblinken (Sound.lua entscheidet, wann). Je Stil eine AnimationGroup:
+--   Boxen: weißer Puls (Alpha auf Overlay-Texturen, 0,6 s)
+--   Leiste: seitliches Wackeln (Translation, 0,4 s)
+--   Ringe: roter Ring wächst nach außen und verblasst (Scale + Alpha, 0,6 s)
+-- API laut Blizzard_APIDocumentationGenerated (SimpleAnimGroup/Alpha/Scale/Translation).
+---------------------------------------------------------------------------
+
+-- Overlay-Frame, das in Ruhe unsichtbar ist und per Alpha-Animation aufleuchtet
+local function createPulseFrame(parent)
+  local pulse = CreateFrame("Frame", nil, parent)
+  pulse:SetAllPoints(parent)
+  pulse:SetFrameLevel(parent:GetFrameLevel() + 5)
+  pulse:EnableMouse(false)
+  pulse:SetAlpha(0)
+  return pulse
+end
+
+local function alphaGroup(target, duration)
+  local group = target:CreateAnimationGroup()
+  group:SetToFinalAlpha(true)
+  local fade = group:CreateAnimation("Alpha")
+  fade:SetFromAlpha(1)
+  fade:SetToAlpha(0)
+  fade:SetDuration(duration)
+  fade:SetSmoothing("OUT")
+  fade:SetOrder(1)
+  return group, fade
+end
+
+-- Animation geschützt anlegen: ein Fehler dort darf die Anzeige nicht verhindern
+local function safeAnim(style, build)
+  local ok, group = pcall(build)
+  if ok then return group end
+  ns.Debug:Error("Flash:" .. style, group)
+  return nil
+end
+
+-- Spielt das Aufblinken des aktuellen Stils. Rückgabe: gespielt (bool), Grund falls nicht
+function Display.Flash()
+  if not frame or not content then return false, "noFrame" end
+  local okVisible, visible = pcall(content.IsVisible, content)
+  if not okVisible or visible ~= true then return false, "hidden" end
+  local group = flashGroups[currentStyle]
+  if not group then return false, "noAnimation" end
+  local ok, err = pcall(function()
+    group:Stop()
+    group:Play()
+  end)
+  if not ok then
+    ns.Debug:Error("Display:Flash", err)
+    return false, "error"
+  end
+  return true
+end
+
+local function stopFlashes()
+  for _, group in pairs(flashGroups) do pcall(group.Stop, group) end
+end
+
+---------------------------------------------------------------------------
+-- Stil A: Boxen (Anzeige wie bisher)
+---------------------------------------------------------------------------
+
+local function layoutBoxes(p, width)
   local size = p.boxSize
   local bs   = p.borderSize
   local bc   = p.colors.border
-
-  frame:SetSize((size * BOX_COUNT) + (GAP * (BOX_COUNT - 1)), size)
-  frame:SetScale(p.scale)
-  frame:SetAlpha(p.alpha)
+  local container = styles.boxes
+  if not container then
+    container = CreateFrame("Frame", nil, content)
+    container:SetAllPoints(content)
+    container:EnableMouse(false)
+    styles.boxes = container
+    container.pulse = createPulseFrame(container)
+    flashGroups.boxes = safeAnim("boxes", function() return (alphaGroup(container.pulse, 0.6)) end)
+  end
+  container:Show()
 
   for i = 1, BOX_COUNT do
     if not boxes[i] then
-      boxes[i] = CreateFrame("Frame", "DotRangeBox" .. i, content)
+      boxes[i] = CreateFrame("Frame", "DotRangeBox" .. i, container)
     end
     local box = boxes[i]
     box:SetSize(size, size)
     box:ClearAllPoints()
-    box:SetPoint("LEFT", content, "LEFT", (i - 1) * (size + GAP), 0)
+    box:SetPoint("LEFT", container, "LEFT", (i - 1) * (size + GAP), 0)
     box:Show()
 
     if not box.border then
@@ -94,12 +200,182 @@ local function rebuildBoxes()
     box.bg:ClearAllPoints()
     box.bg:SetPoint("TOPLEFT",     box, "TOPLEFT",      bs, -bs)
     box.bg:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -bs,  bs)
+
+    -- weißes Overlay für den Puls, liegt im Pulse-Frame über der Box
+    local flash = container.pulse[i]
+    if not flash then
+      flash = container.pulse:CreateTexture(nil, "OVERLAY")
+      flash:SetColorTexture(1, 1, 1, 0.85)
+      container.pulse[i] = flash
+    end
+    flash:ClearAllPoints()
+    flash:SetPoint("TOPLEFT",     box, "TOPLEFT",      bs, -bs)
+    flash:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -bs,  bs)
   end
+  return width, size
+end
+
+---------------------------------------------------------------------------
+-- Stil B: Stufenleiste, 3 Segmente als eine Leiste, darunter optional die Stufe als Text
+---------------------------------------------------------------------------
+
+local BAR_SEG_GAP = 2
+
+local function layoutBar(p, width)
+  local size = p.boxSize
+  local bs   = p.borderSize
+  local bc   = p.colors.border
+  local bar = styles.bar
+  if not bar then
+    bar = CreateFrame("Frame", nil, content)
+    bar:EnableMouse(false)
+    styles.bar = bar
+    bar.border = bar:CreateTexture(nil, "BACKGROUND")
+    bar.segs = {}
+    for i = 1, BOX_COUNT do bar.segs[i] = bar:CreateTexture(nil, "ARTWORK") end
+    bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    bar.text:SetJustifyH("CENTER")
+    bar.text:SetWordWrap(false)
+
+    -- Wackeln: links, rechts, links, zurück (Summe 0), zusammen 0,4 s
+    flashGroups.bar = safeAnim("bar", function()
+      local group = bar:CreateAnimationGroup()
+      for order, dx in ipairs({ -6, 11, -8, 3 }) do
+        local move = group:CreateAnimation("Translation")
+        move:SetOffset(dx, 0)
+        move:SetDuration(0.1)
+        move:SetOrder(order)
+      end
+      return group
+    end)
+  end
+  bar:Show()
+
+  local barH = math.max(6, math.floor(size * 0.5 + 0.5))
+  bar.border:ClearAllPoints()
+  bar.border:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+  bar.border:SetSize(width, barH)
+  bar.border:SetColorTexture(bc.r, bc.g, bc.b, 1.0)
+  bar.border:SetShown(bs > 0)
+
+  local segW = (width - 2 * bs - (BOX_COUNT - 1) * BAR_SEG_GAP) / BOX_COUNT
+  local segH = math.max(1, barH - 2 * bs)
+  for i = 1, BOX_COUNT do
+    local seg = bar.segs[i]
+    seg:ClearAllPoints()
+    seg:SetPoint("TOPLEFT", bar, "TOPLEFT", bs + (i - 1) * (segW + BAR_SEG_GAP), -bs)
+    seg:SetSize(segW, segH)
+  end
+
+  local height = barH
+  if p.barText then
+    local fontSize = math.max(9, math.floor(size * 0.55 + 0.5))
+    -- Schrift der Vorlage (GameFontHighlight) in passender Größe
+    if not bar.fontFile then
+      local okGet, file, _, flags = pcall(bar.text.GetFont, bar.text)
+      if okGet and file then bar.fontFile, bar.fontFlags = file, flags or "" end
+    end
+    if bar.fontFile then pcall(bar.text.SetFont, bar.text, bar.fontFile, fontSize, bar.fontFlags) end
+    bar.text:ClearAllPoints()
+    bar.text:SetPoint("TOP", bar, "TOP", 0, -(barH + 3))
+    bar.text:SetWidth(width + 40)
+    bar.text:Show()
+    height = barH + 3 + fontSize + 2
+  else
+    bar.text:Hide()
+  end
+
+  bar:ClearAllPoints()
+  bar:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
+  bar:SetSize(width, height)
+  return width, height
+end
+
+---------------------------------------------------------------------------
+-- Stil C: Ringe um einen Mittelpunkt, innen = Nahkampf. Eigene weiße Grafiken
+-- (media/ring1-3.png, dot.png, je 128x128 mit gemeinsamem Mittelpunkt, erzeugt mit
+-- docs/tools/make_rings.py), eingefärbt per SetVertexColor.
+---------------------------------------------------------------------------
+
+local function ringTexture(parent, layer, subLevel, file)
+  local tex = parent:CreateTexture(nil, layer, nil, subLevel)
+  tex:SetTexture(MEDIA .. file)
+  tex:SetAllPoints(parent)
+  return tex
+end
+
+local function layoutRings(p, width)
+  local bs = p.borderSize
+  local bc = p.colors.border
+  local rings = styles.rings
+  if not rings then
+    rings = CreateFrame("Frame", nil, content)
+    rings:EnableMouse(false)
+    styles.rings = rings
+    rings.ring, rings.border = {}, {}
+    for i = 1, BOX_COUNT do
+      rings.border[i] = ringTexture(rings, "BACKGROUND", 1, "ring" .. i .. "_border.png")
+      rings.ring[i] = ringTexture(rings, "ARTWORK", 1, "ring" .. i .. ".png")
+    end
+    rings.dotBorder = ringTexture(rings, "ARTWORK", 2, "dot_border.png")
+    rings.dot = ringTexture(rings, "ARTWORK", 3, "dot.png")
+
+    -- Signal: roter Ring wächst von innen nach außen und verblasst
+    rings.pulse = createPulseFrame(rings)
+    local pulseTex = ringTexture(rings.pulse, "OVERLAY", 1, "ring3.png")
+    pulseTex:SetVertexColor(1, 0.29, 0.24, 1)
+    flashGroups.rings = safeAnim("rings", function()
+      local group = alphaGroup(rings.pulse, 0.6)
+      local grow = group:CreateAnimation("Scale")
+      grow:SetScaleFrom(0.35, 0.35)
+      grow:SetScaleTo(1.25, 1.25)
+      grow:SetOrigin("CENTER", 0, 0)
+      grow:SetDuration(0.6)
+      grow:SetSmoothing("OUT")
+      grow:SetOrder(1)
+      return group
+    end)
+  end
+  rings:Show()
+
+  -- quadratisch, so breit wie die Boxen
+  rings:ClearAllPoints()
+  rings:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
+  rings:SetSize(width, width)
+  for i = 1, BOX_COUNT do
+    rings.border[i]:SetVertexColor(bc.r, bc.g, bc.b, 1.0)
+    rings.border[i]:SetShown(bs > 0)
+  end
+  rings.dotBorder:SetVertexColor(bc.r, bc.g, bc.b, 1.0)
+  rings.dotBorder:SetShown(bs > 0)
+  local mid = p.colors.medium
+  rings.dot:SetVertexColor(mid.r, mid.g, mid.b, 1.0)
+  return width, width
+end
+
+local LAYOUTS = { boxes = layoutBoxes, bar = layoutBar, rings = layoutRings }
+
+local function rebuild()
+  local p = ns.db.profile
+  local style = validStyle[p.style] and p.style or "boxes"
+  if style ~= currentStyle then stopFlashes() end
+  currentStyle = style
+
+  -- Breite wie die bisherigen Boxen, damit alle Stile gleich breit sind
+  local width = (p.boxSize * BOX_COUNT) + (GAP * (BOX_COUNT - 1))
+  local w, h = LAYOUTS[style](p, width)
+  for name, container in pairs(styles) do
+    if name ~= style then container:Hide() end
+  end
+
+  frame:SetSize(w, h)
+  frame:SetScale(p.scale)
+  frame:SetAlpha(p.alpha)
 
   -- Farben neu zeichnen erzwingen
   local count, key = lastCount or 0, lastColorKey
-  lastCount, lastColorKey = nil, nil
-  setBoxes(count, key)
+  lastCount, lastColorKey, lastStyle = nil, nil, nil
+  paint(count, key)
 end
 
 ---------------------------------------------------------------------------
@@ -138,12 +414,12 @@ function Display:Update()
   local p = ns.db.profile
   local last = self.last
 
-  -- Bearbeitungsmodus: Muster mit drei grünen Boxen, unabhängig von Ziel und Regeln
+  -- Bearbeitungsmodus: Muster in der Stufe "Nahkampf", unabhängig von Ziel und Regeln
   if self.editMode then
     last.hidden = false
     last.uncertain = false
     content:Show()
-    setBoxes(3, "melee")
+    paint(3, "melee")
     last.state = 3
     return 3
   end
@@ -197,7 +473,7 @@ function Display:Update()
     state, colorKey = 0, nil
   end
 
-  setBoxes(state, colorKey)
+  paint(state, colorKey)
   last.state = state
   return state
 end
@@ -267,7 +543,7 @@ end
 -- Einstellungen sofort anwenden
 function Display:ApplySettings()
   if not frame then return end
-  rebuildBoxes()
+  rebuild()
   self:ApplyPosition()
 end
 

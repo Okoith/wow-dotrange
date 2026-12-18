@@ -46,6 +46,9 @@ local lastTickTime
 local lastTickLog = 0
 local pendingWindow = false
 local resetRequestedAt
+-- Vorherige Bestwerte des zuletzt beendeten Laufs, nur zur Laufzeit (nicht gespeichert),
+-- für den Tooltip "Neuer Bestwert (vorher x)": { at = result.at, total = x, segments = { [key] = x } }
+local previousBests
 local ejNames                    -- [DungeonEncounterID] = Name aus dem Dungeonkompendium
 local ejSelected = false         -- EJ_SelectInstance in dieser Sitzung schon aufgerufen
 local lastBossesSignature
@@ -845,6 +848,8 @@ function Stats:EndRun(reason, silent)
     runs = 0,
     firstRun = false,
     at = clock(),
+    -- nur für den Satz im Fenster: gemessen wurde die Reichweite von Verschlingen
+    devourer = ns.Spells.specID ~= nil and ns.Spells.specID == ns.Spells.DEVOURER_SPEC_ID,
   }
   for _, cat in ipairs(self.CATEGORIES) do
     result.pct[cat] = percent(run, cat)
@@ -861,6 +866,7 @@ function Stats:EndRun(reason, silent)
     if run.instanceID then m.instanceID = run.instanceID end
     result.firstRun = m.runs == 0
     m.runs = m.runs + 1
+    previousBests = { at = result.at, segments = {} }
     for _, cat in ipairs(self.CATEGORIES) do
       local v = result.valid[cat] and result.pct[cat] or nil
       if v then
@@ -868,6 +874,7 @@ function Stats:EndRun(reason, silent)
         if old == nil or v > old then
           m.best[cat] = v
           result.newBest[cat] = old ~= nil   -- beim ersten Wert kein "Neuer Bestwert"
+          previousBests[cat] = old
         end
         m.sum[cat] = m.sum[cat] + v
         m.count[cat] = m.count[cat] + 1
@@ -890,6 +897,7 @@ function Stats:EndRun(reason, silent)
       if v then
         if s.best == nil or v > s.best then
           seg.newBest = s.best ~= nil
+          previousBests.segments[seg.key] = s.best
           s.best = v
         end
         s.sum = s.sum + v
@@ -1096,14 +1104,30 @@ function Stats:RequestWindow()
   self:ShowWindow(charDB().mplusLast)
 end
 
--- Spalten: Name | Prozent (rechtsbündig) | Vergleich
-local WIDTH = 600
-local ROW = 18
+-- Aufbau "Ergebnis zuerst": Titel, große Gesamtzahl mit erklärendem Satz, Vergleichszeile,
+-- Abschnitte als Balken (Breite = Prozent, weißer Strich = Bestwert im Abschnitt),
+-- Fußzeile mit Legende und Bosse · Trash · Kampfzeit. Alle Werte sind vom Addon
+-- gemessene Zahlen (keine Secret Values); der Aufbau läuft trotzdem in pcall.
+local WIDTH = 440
 local PAD = 16
-local NAME_W = 220
-local PCT_RIGHT = PAD + NAME_W + 80     -- rechte Kante der Prozentspalte
-local EXTRA_X = PCT_RIGHT + 16
-local TOP = 44
+local TOP = 42
+local HERO_SIZE = 30            -- Schriftgröße der großen Gesamtzahl
+local HERO_H = 38
+local LINE = 18
+local SEG_NAME_H = 15           -- Name und Prozent eines Abschnitts
+local BAR_H = 6
+local SEG_GAP = 7               -- Abstand zwischen zwei Abschnitten
+local PCT_W = 56                -- Platz für die Prozentzahl rechts
+local NEW_W = 34                -- zusätzlicher Platz für "neu" vor der Prozentzahl
+local TRACK_W = WIDTH - 2 * PAD
+
+-- Farben wie pctColor (ab 90 grün, ab 75 gelb, sonst rot) als RGB für die Balken
+local function pctRGB(v)
+  if v == nil then return 0.67, 0.67, 0.67 end
+  if v >= 90 then return 0.2, 1, 0.2 end
+  if v >= 75 then return 1, 0.82, 0 end
+  return 1, 0.25, 0.25
+end
 
 local function createWindow()
   local f = CreateFrame("Frame", "DotRangeStatsWindow", UIParent, "BackdropTemplate")
@@ -1138,54 +1162,263 @@ local function createWindow()
   f.title:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -14)
   f.title:SetPoint("RIGHT", close, "LEFT", -4, 0)
   f.title:SetJustifyH("LEFT")
+  f.title:SetWordWrap(false)
+
+  f.hero = f:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+  f.hero:SetJustifyH("LEFT")
+  local okFont, file, _, flags = pcall(f.hero.GetFont, f.hero)
+  if okFont and file then pcall(f.hero.SetFont, f.hero, file, HERO_SIZE, flags or "") end
+
+  f.heroText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  f.heroText:SetJustifyH("LEFT")
+  f.heroText:SetJustifyV("MIDDLE")
+  f.heroText:SetWordWrap(true)
+
+  f.compare = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  f.compare:SetJustifyH("LEFT")
+  f.compare:SetWordWrap(false)
 
   f.separator = f:CreateTexture(nil, "ARTWORK")
   f.separator:SetColorTexture(0.4, 0.4, 0.4, 0.8)
   f.separator:SetHeight(1)
 
+  f.legend = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  f.legend:SetJustifyH("LEFT")
+  f.summary = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  f.summary:SetJustifyH("LEFT")
+  f.note = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  f.note:SetJustifyH("LEFT")
+
   f.rows = {}
   return f
 end
 
--- Zeile holen bzw. anlegen (Name, Prozent, Vergleich, Hervorhebung)
+---------------------------------------------------------------------------
+-- Tooltip je Abschnitt und für den Gesamtwert. Werte aus dem Ergebnis und den bereits
+-- gespeicherten Daten des Dungeons (Bestwert, Summe, Anzahl); fehlt ein Wert, entfällt
+-- die Zeile. Rückgabe von TooltipLines: Liste von { text, r, g, b } (erste = Überschrift).
+---------------------------------------------------------------------------
+
+local WHITE, GRAY, GOLD, GREEN = { 1, 1, 1 }, { 0.8, 0.8, 0.8 }, { 1, 0.82, 0 }, { 0.2, 1, 0.6 }
+
+local function addLine(lines, text, color)
+  lines[#lines + 1] = { text, color[1], color[2], color[3] }
+end
+
+-- seg = nil: Gesamtwert
+function Stats.TooltipLines(result, seg)
+  local lines = {}
+  local m = result.mapID and charDB().mplus[result.mapID]
+  local this, valid, best, avg, count, newBest, prev, tooShort
+
+  if seg then
+    local s = m and m.segments and m.segments[seg.key]
+    valid = seg.valid == true and seg.pct ~= nil
+    this = valid and seg.pct or nil
+    tooShort = not seg.valid and seg.pct ~= nil
+    best = (s and s.best) or seg.best
+    count = s and s.count or nil
+    if s and (s.count or 0) > 0 then avg = round1(s.sum / s.count) end
+    newBest = seg.newBest == true
+    prev = previousBests and previousBests.at == result.at and previousBests.segments[seg.key] or nil
+    local name = seg.name or (seg.kind == "boss" and "?" or L["STATS_TRASH_LINE"])
+    addLine(lines, name, seg.kind == "boss" and WHITE or GRAY)
+  else
+    valid = result.valid.total == true and result.pct.total ~= nil
+    this = valid and result.pct.total or nil
+    best = result.best.total
+    avg = result.avg.total
+    count = m and m.count and m.count.total or nil
+    newBest = result.newBest.total == true
+    prev = previousBests and previousBests.at == result.at and previousBests.total or nil
+    addLine(lines, L["STATS_TT_TOTAL"], WHITE)
+  end
+
+  if tooShort then
+    addLine(lines, L["STATS_TT_TOO_SHORT"], GRAY)
+  elseif this then
+    addLine(lines, L["STATS_TT_THIS_RUN"]:format(coloredPct(this)), WHITE)
+  end
+
+  -- erster gewerteter Lauf: dieser Wert ist der einzige gespeicherte
+  if result.rated and valid and count == 1 then
+    addLine(lines, L["STATS_FIRST_RUN"], GREEN)
+  else
+    if best then addLine(lines, L["STATS_TT_BEST"]:format(formatPct(best)), WHITE) end
+    if avg then addLine(lines, L["STATS_TT_AVG"]:format(formatPct(avg)), WHITE) end
+  end
+
+  local runs = seg and count or result.runs
+  if runs == 1 then
+    addLine(lines, L["STATS_RUN_ONE"], GRAY)
+  elseif type(runs) == "number" and runs > 1 then
+    addLine(lines, L["STATS_RUNS"]:format(runs), GRAY)
+  end
+
+  if newBest then
+    if prev then
+      addLine(lines, L["STATS_TT_NEW_BEST_PREV"]:format(formatPct(prev)), GOLD)
+    else
+      addLine(lines, L["STATS_TT_NEW_BEST"], GOLD)
+    end
+  end
+  return lines
+end
+
+local function showTooltip(hover)
+  local ok, err = pcall(function()
+    local data = hover.data
+    if not data then return end
+    local lines = Stats.TooltipLines(data.result, data.seg)
+    GameTooltip:SetOwner(hover, "ANCHOR_RIGHT")
+    for _, l in ipairs(lines) do GameTooltip:AddLine(l[1], l[2], l[3], l[4]) end
+    GameTooltip:Show()
+  end)
+  if not ok then ns.Debug:Error("Stats:Tooltip", err) end
+end
+
+local function hideTooltip(hover)
+  local ok, owner = pcall(GameTooltip.GetOwner, GameTooltip)
+  if ok and owner == hover then GameTooltip:Hide() end
+end
+
+-- Unsichtbarer Maus-Frame über einer Zeile. Ziehen wird an das Fenster weitergegeben,
+-- damit es sich auch an den Zeilen verschieben lässt.
+local function createHover(f)
+  local hover = CreateFrame("Frame", nil, f)
+  hover:EnableMouse(true)
+  hover:RegisterForDrag("LeftButton")
+  hover:SetScript("OnEnter", showTooltip)
+  hover:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  hover:SetScript("OnHide", hideTooltip)
+  hover:SetScript("OnDragStart", function() f:StartMoving() end)
+  hover:SetScript("OnDragStop", function()
+    local onStop = f:GetScript("OnDragStop")
+    if onStop then onStop(f) end
+  end)
+  return hover
+end
+
+-- Abschnittszeile holen bzw. anlegen: Name, "neu", Prozent, Spur, Balken, Bestwert-Strich, Hinweis
 local function getRow(f, i)
   local row = f.rows[i]
   if row then return row end
   row = {}
-  row.highlight = f:CreateTexture(nil, "BACKGROUND", nil, 1)
-  row.highlight:SetColorTexture(1, 0.82, 0, 0.15)
   row.name = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  row.name:SetWidth(NAME_W)
   row.name:SetJustifyH("LEFT")
   row.name:SetWordWrap(false)
   row.pct = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   row.pct:SetJustifyH("RIGHT")
-  row.extra = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  row.extra:SetJustifyH("LEFT")
-  row.extra:SetWordWrap(false)
+  -- kleines goldenes "neu" links vor der Prozentzahl, Schriftgröße wie die Legende
+  row.newTag = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  row.newTag:SetJustifyH("RIGHT")
+  row.track = f:CreateTexture(nil, "BORDER")
+  row.track:SetColorTexture(0.14, 0.15, 0.2, 1)
+  row.fill = f:CreateTexture(nil, "ARTWORK")
+  row.fill:SetColorTexture(1, 1, 1, 1)
+  row.best = f:CreateTexture(nil, "OVERLAY")
+  row.best:SetColorTexture(0.91, 0.9, 0.87, 1)
+  row.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  row.hint:SetJustifyH("LEFT")
+  row.hover = createHover(f)
   f.rows[i] = row
   return row
 end
 
-local function placeRow(f, row, y)
-  row.name:ClearAllPoints()
-  row.name:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y)
-  row.pct:ClearAllPoints()
-  row.pct:SetPoint("TOPRIGHT", f, "TOPLEFT", PCT_RIGHT, y)
-  row.extra:ClearAllPoints()
-  row.extra:SetPoint("TOPLEFT", f, "TOPLEFT", EXTRA_X, y - 1)
-  row.extra:SetPoint("RIGHT", f, "RIGHT", -12, 0)
-  row.highlight:ClearAllPoints()
-  row.highlight:SetPoint("TOPLEFT", f, "TOPLEFT", 6, y + 2)
-  row.highlight:SetPoint("RIGHT", f, "RIGHT", -6, 0)
-  row.highlight:SetHeight(ROW)
+local function hideRow(row)
+  row.name:Hide()
+  row.newTag:Hide()
+  row.pct:Hide()
+  row.track:Hide()
+  row.fill:Hide()
+  row.best:Hide()
+  row.hint:Hide()
+  row.hover:Hide()
+  row.hover.data = nil
 end
 
-local function setRowShown(row, shown)
-  row.name:SetShown(shown)
-  row.pct:SetShown(shown)
-  row.extra:SetShown(shown)
-  if not shown then row.highlight:Hide() end
+-- Prozentwert (0-100) als x-Position auf der Spur
+local function trackX(v)
+  local clamped = math.max(0, math.min(100, v))
+  return TRACK_W * clamped / 100
+end
+
+-- Zeichnet einen Abschnitt ab y. Rückgabe: y unter dem Abschnitt
+local function placeSegment(f, row, seg, y)
+  row.name:ClearAllPoints()
+  row.name:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y)
+  -- ohne feste Breite passt sich die Prozentzahl dem Text an; "neu" hängt links daran
+  local isNew = seg.newBest == true
+  row.name:SetPoint("RIGHT", f, "RIGHT", -(PAD + PCT_W + (isNew and NEW_W or 0)), 0)
+  row.pct:ClearAllPoints()
+  row.pct:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, y)
+  row.name:Show()
+  row.pct:Show()
+  row.newTag:ClearAllPoints()
+  row.newTag:SetPoint("BOTTOMRIGHT", row.pct, "BOTTOMLEFT", -4, 1)
+  row.newTag:SetText("|cffffd100" .. L["STATS_NEW_TAG"] .. "|r")
+  row.newTag:SetShown(isNew)
+
+  -- Boss weiß, Trash grau (Name aus der Abschnittslogik, z. B. "Trash vor <Boss>")
+  if seg.kind == "boss" then
+    row.name:SetText("|cffffffff" .. (seg.name or "?") .. "|r")
+  else
+    row.name:SetText("|cff9d9d9d" .. (seg.name or L["STATS_TRASH_LINE"]) .. "|r")
+  end
+
+  local v = seg.valid and seg.pct or nil
+  row.pct:SetText(coloredPct(v))
+
+  local barY = y - SEG_NAME_H - 2
+  if v ~= nil then
+    -- Balken: Spur über die volle Breite, Füllung = Prozent in der Wertfarbe
+    row.track:ClearAllPoints()
+    row.track:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, barY)
+    row.track:SetSize(TRACK_W, BAR_H)
+    row.track:Show()
+    local w = trackX(v)
+    if w >= 1 then
+      row.fill:ClearAllPoints()
+      row.fill:SetPoint("TOPLEFT", row.track, "TOPLEFT", 0, 0)
+      row.fill:SetSize(w, BAR_H)
+      row.fill:SetVertexColor(pctRGB(v))
+      row.fill:Show()
+    else
+      row.fill:Hide()
+    end
+    -- schmaler weißer Strich am Bestwert dieses Abschnitts
+    if type(seg.best) == "number" then
+      row.best:ClearAllPoints()
+      row.best:SetPoint("TOPLEFT", row.track, "TOPLEFT", math.max(0, trackX(seg.best) - 1), 3)
+      row.best:SetSize(2, BAR_H + 6)
+      row.best:Show()
+    else
+      row.best:Hide()
+    end
+    row.hint:Hide()
+  else
+    -- unter 10 s (oder ohne Wert): "–" statt Balken, kurzer Hinweis
+    row.track:Hide()
+    row.fill:Hide()
+    row.best:Hide()
+    if seg.pct ~= nil and not seg.valid then
+      row.hint:ClearAllPoints()
+      row.hint:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, barY + 4)
+      row.hint:SetText(L["STATS_TOO_SHORT_CATEGORY"])
+      row.hint:Show()
+    else
+      row.hint:Hide()
+    end
+  end
+
+  local bottom = barY - BAR_H
+  -- Maus-Frame über Name, Prozent und Balken
+  row.hover:ClearAllPoints()
+  row.hover:SetPoint("TOPLEFT", f, "TOPLEFT", PAD - 4, y + 2)
+  row.hover:SetPoint("RIGHT", f, "RIGHT", -(PAD - 4), 0)
+  row.hover:SetHeight(y + 2 - (bottom - 3))
+  row.hover:Show()
+  return bottom - SEG_GAP
 end
 
 local function applyWindowPosition(f)
@@ -1198,11 +1431,31 @@ local function applyWindowPosition(f)
   end
 end
 
--- Vergleichstext für eine Zeile: "Neuer Bestwert!" oder "Bestwert x"
-local function compareText(best, newBest)
-  if newBest then return "|cffffd100" .. L["STATS_NEW_BEST"] .. "|r" end
-  if best then return "|cffaaaaaa" .. L["STATS_BEST"]:format(formatPct(best)) .. "|r" end
-  return ""
+-- Zeile "Bestwert · Schnitt · Läufe" (bei neuem Bestwert "Neuer Bestwert!" in Gold)
+local function compareLine(result)
+  local gray = "|cffaaaaaa"
+  local parts = {}
+  if result.newBest.total then
+    parts[#parts + 1] = "|cffffd100" .. L["STATS_NEW_BEST"] .. "|r"
+  elseif result.best.total then
+    parts[#parts + 1] = gray .. L["STATS_LINE_BEST"]:format(formatPct(result.best.total)) .. "|r"
+  end
+  if result.avg.total then
+    parts[#parts + 1] = gray .. L["STATS_LINE_AVG"]:format(formatPct(result.avg.total)) .. "|r"
+  end
+  if result.runs == 1 then
+    parts[#parts + 1] = gray .. L["STATS_RUN_ONE"] .. "|r"
+  elseif (result.runs or 0) > 1 then
+    parts[#parts + 1] = gray .. L["STATS_RUNS"]:format(result.runs) .. "|r"
+  end
+  -- jeder Teil einzeln gefärbt, damit ein |r die Farbe der übrigen Teile nicht aufhebt
+  return table.concat(parts, gray .. " · |r")
+end
+
+local function anchorFull(fs, f, y)
+  fs:ClearAllPoints()
+  fs:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y)
+  fs:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
 end
 
 -- result: Tabelle aus EndRun (db.char.mplusLast). Rückgabe: true, wenn angezeigt.
@@ -1216,91 +1469,71 @@ function Stats:ShowWindow(result)
     local f = self.window
     applyWindowPosition(f)
 
-    local title = "DotRange · " .. (result.name or L["STATS_UNKNOWN_DUNGEON"])
+    local title = L["STATS_TITLE"]:format(result.name or L["STATS_UNKNOWN_DUNGEON"])
     if result.level then title = title .. " +" .. result.level end
     f.title:SetText(title)
 
     local y = -TOP
-    local used = 0
+
+    -- Gesamtwert groß, daneben der erklärende Satz (Devourer: Reichweite von Verschlingen)
+    local tv = result.valid.total and result.pct.total or nil
+    f.hero:ClearAllPoints()
+    f.hero:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y)
+    f.hero:SetHeight(HERO_H)
+    f.hero:SetText(coloredPct(tv))
+    f.heroText:ClearAllPoints()
+    f.heroText:SetPoint("LEFT", f.hero, "RIGHT", 10, 0)
+    f.heroText:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+    f.heroText:SetHeight(HERO_H)
+    f.heroText:SetText(result.devourer and L["STATS_HERO_DEVOURER"] or L["STATS_HERO_MELEE"])
+    y = y - HERO_H - 2
+
+    -- Bestwert · Schnitt · Anzahl Läufe
+    anchorFull(f.compare, f, y)
+    f.compare:SetText(compareLine(result))
+
+    -- Maus-Frame über Gesamtzahl, Satz und Vergleichszeile (Tooltip mit den Gesamtwerten)
+    if not f.heroHover then f.heroHover = createHover(f) end
+    f.heroHover:ClearAllPoints()
+    f.heroHover:SetPoint("TOPLEFT", f, "TOPLEFT", PAD - 4, y + HERO_H + 4)
+    f.heroHover:SetPoint("RIGHT", f, "RIGHT", -(PAD - 4), 0)
+    f.heroHover:SetHeight(HERO_H + 4 + LINE)
+    f.heroHover.data = { result = result }
+    f.heroHover:Show()
+    y = y - LINE - 4
 
     -- Abschnitte in Laufreihenfolge (Läufe vor 3.2.0 haben keine)
+    local used = 0
     for _, seg in ipairs(result.segments or {}) do
       used = used + 1
       local row = getRow(f, used)
-      placeRow(f, row, y)
-      setRowShown(row, true)
-      -- Boss weiß hervorgehoben, Trash schlicht grau
-      row.name:SetFontObject("GameFontHighlight")
-      if seg.kind == "boss" then
-        row.name:SetText("|cffffffff" .. (seg.name or "?") .. "|r")
-      else
-        row.name:SetText("|cff9d9d9d" .. L["STATS_TRASH_LINE"] .. "|r")
-      end
-      local v = seg.valid and seg.pct or nil
-      row.pct:SetText(coloredPct(v))
-      local extra = compareText(seg.best, seg.newBest)
-      if not seg.valid and seg.pct ~= nil then
-        extra = "|cffaaaaaa" .. L["STATS_TOO_SHORT_CATEGORY"] .. "|r"
-      end
-      row.extra:SetText(extra)
-      row.highlight:SetShown(seg.newBest == true)
-      y = y - ROW
+      y = placeSegment(f, row, seg, y)
+      row.hover.data = { result = result, seg = seg }
     end
+    for i = used + 1, #f.rows do hideRow(f.rows[i]) end
 
-    -- Trennlinie
+    -- Trennlinie, Legende, Bosse · Trash · Kampfzeit
+    y = y + SEG_GAP - 6
+    f.separator:ClearAllPoints()
+    f.separator:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y)
+    f.separator:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+    f.separator:Show()
+    y = y - 6
+
     if used > 0 then
-      y = y - 4
-      f.separator:ClearAllPoints()
-      f.separator:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y)
-      f.separator:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
-      f.separator:Show()
-      y = y - 6
+      anchorFull(f.legend, f, y)
+      f.legend:SetText(L["STATS_LEGEND"])
+      f.legend:Show()
+      y = y - 14
     else
-      f.separator:Hide()
+      f.legend:Hide()
     end
 
-    -- Gesamt
-    used = used + 1
-    local total = getRow(f, used)
-    placeRow(f, total, y)
-    setRowShown(total, true)
-    total.name:SetFontObject("GameFontNormal")
-    total.name:SetText(L["STATS_TOTAL"])
-    local tv = result.valid.total and result.pct.total or nil
-    total.pct:SetText(coloredPct(tv))
-    -- jeder Teil einzeln gefärbt, damit ein |r die Farbe der übrigen Teile nicht aufhebt
-    local gray = "|cffaaaaaa"
-    local extra = {}
-    if result.newBest.total then
-      extra[#extra + 1] = "|cffffd100" .. L["STATS_NEW_BEST"] .. "|r"
-    elseif result.best.total then
-      extra[#extra + 1] = gray .. L["STATS_BEST"]:format(formatPct(result.best.total)) .. "|r"
-    end
-    if result.avg.total then extra[#extra + 1] = gray .. L["STATS_AVG"]:format(formatPct(result.avg.total)) .. "|r" end
-    if result.runs == 1 then
-      extra[#extra + 1] = gray .. L["STATS_RUN_ONE"] .. "|r"
-    elseif result.runs > 1 then
-      extra[#extra + 1] = gray .. L["STATS_RUNS"]:format(result.runs) .. "|r"
-    end
-    total.extra:SetText(table.concat(extra, gray .. " · |r"))
-    total.highlight:SetShown(result.newBest.total == true)
-    y = y - ROW
-
-    -- übrige Zeilen ausblenden
-    for i = used + 1, #f.rows do setRowShown(f.rows[i], false) end
-
-    -- Bosse · Trash · Kampfzeit
-    if not f.summary then
-      f.summary = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-      f.summary:SetJustifyH("LEFT")
-    end
-    f.summary:ClearAllPoints()
-    f.summary:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y - 2)
-    f.summary:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+    anchorFull(f.summary, f, y)
     local bv = result.valid.boss and result.pct.boss or nil
     local trv = result.valid.trash and result.pct.trash or nil
     f.summary:SetText(L["STATS_SUMMARY"]:format(coloredPct(bv), coloredPct(trv), formatDuration(result.countedTime)))
-    y = y - ROW - 4
+    y = y - 16
 
     local note
     if not result.completed then
@@ -1310,17 +1543,11 @@ function Stats:ShowWindow(result)
     elseif result.firstRun then
       note = "|cff33ff99" .. L["STATS_FIRST_RUN"] .. "|r"
     end
-    if not f.note then
-      f.note = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-      f.note:SetJustifyH("LEFT")
-    end
-    f.note:ClearAllPoints()
-    f.note:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y - 2)
-    f.note:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+    anchorFull(f.note, f, y - 2)
     f.note:SetText(note or "")
-    if note then y = y - ROW - 4 end
+    if note then y = y - LINE - 4 end
 
-    f:SetHeight(-y + 14)
+    f:SetHeight(-y + 12)
     f:Show()
   end)
   if not ok then

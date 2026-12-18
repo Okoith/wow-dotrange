@@ -23,6 +23,8 @@ ns.defaults = {
       off    = { r = 0.15, g = 0.15, b = 0.15 },  -- Dunkel (inaktiv)
       border = { r = 0.0,  g = 0.0,  b = 0.0  },  -- Rahmen
     },
+    style = "boxes",         -- Anzeigestil: "boxes" | "bar" | "rings" (Display.lua)
+    barText = true,          -- Stufenleiste: Text mit der Stufe darunter
     boxSize = 24,
     borderSize = 1,
     alpha = 1.0,
@@ -31,6 +33,7 @@ ns.defaults = {
     hostileOnly = false,     -- nur bei feindlichen Zielen (SPEC 3.6)
     visibility = "always",   -- "always" | "combat" | "instance" | "group" (SPEC 3.5)
     hideInVehicle = false,
+    flashOnLeave = false,    -- Aufblinken beim Verlassen der Nahkampfreichweite (Sound.lua, Display:Flash)
     rangeSound = {           -- Sound beim Verlassen der Nahkampfreichweite (Sound.lua)
       enabled = false,
       onTargetChange = false, -- auch bei Zielwechsel, Tod des Ziels oder ohne Ziel

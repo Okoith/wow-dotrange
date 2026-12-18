@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Display styles:** new setting *Display style* under *Appearance*. Besides the familiar boxes (still the default), you can choose a *Level bar* with three segments or *Rings*, three rings around a center point with melee range on the inside. All styles use the same range levels, colors, size, scale, opacity and border, and Edit Mode shows the selected style at melee range.
+- **Level bar text:** the level bar can show the current level below the bar (Melee, Medium, Visible). Use *Show text* to switch it off; it is on by default.
+- **Flash when leaving melee range** (off by default): a visual signal under the same rules as the sound. It only plays in combat and never in Edit Mode, *Also on target change* applies, and nothing plays for 1 second afterwards. The boxes pulse white, the level bar shakes and the rings send out a red ring. Sound and flash can be switched on and off separately, and *Preview flash* shows the effect.
+- **Mythic+ window tooltips:** hover over a section or over the total to see this run, your best, your average and the number of runs. A new best also shows your previous best, as long as it is still known from the current session. The tooltip also marks your first rated run and sections that are too short to be rated.
+
+### Changed
+
+- **Mythic+ window:** the end-of-run window now shows the result first. The title reads "Time on target", followed by your total as a large number with a short explanation, and then your best, average and number of runs. Every section is shown as a bar in its result color, with a white line marking your best for that section, and trash sections are shown in gray. A new best for a section is marked with a small gold "new" next to its percentage. A short legend explains the bars and markers. Measurement and ratings are unchanged.
+- The *Box size* setting is now called *Size*, because it applies to all display styles.
+- The settings section for the sound is now called *Leaving melee range* and also contains the flash.
+
 ## 3.3.1
 
 ### Added
