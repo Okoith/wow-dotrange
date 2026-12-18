@@ -1111,7 +1111,8 @@ local LINE = 18
 local SEG_NAME_H = 15           -- Name und Prozent eines Abschnitts
 local BAR_H = 6
 local SEG_GAP = 7               -- Abstand zwischen zwei Abschnitten
-local PCT_W = 56                -- Breite der Prozentspalte rechts
+local PCT_W = 56                -- Platz für die Prozentzahl rechts
+local NEW_W = 34                -- zusätzlicher Platz für "neu" vor der Prozentzahl
 local TRACK_W = WIDTH - 2 * PAD
 
 -- Farben wie pctColor (ab 90 grün, ab 75 gelb, sonst rot) als RGB für die Balken
@@ -1157,10 +1158,6 @@ local function createWindow()
   f.title:SetJustifyH("LEFT")
   f.title:SetWordWrap(false)
 
-  -- Hervorhebung hinter der großen Zahl bei neuem Gesamt-Bestwert
-  f.heroHighlight = f:CreateTexture(nil, "BACKGROUND", nil, 1)
-  f.heroHighlight:SetColorTexture(1, 0.82, 0, 0.15)
-
   f.hero = f:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
   f.hero:SetJustifyH("LEFT")
   local okFont, file, _, flags = pcall(f.hero.GetFont, f.hero)
@@ -1190,18 +1187,19 @@ local function createWindow()
   return f
 end
 
--- Abschnittszeile holen bzw. anlegen: Name, Prozent, Spur, Balken, Bestwert-Strich, Hinweis
+-- Abschnittszeile holen bzw. anlegen: Name, "neu", Prozent, Spur, Balken, Bestwert-Strich, Hinweis
 local function getRow(f, i)
   local row = f.rows[i]
   if row then return row end
   row = {}
-  row.highlight = f:CreateTexture(nil, "BACKGROUND", nil, 1)
-  row.highlight:SetColorTexture(1, 0.82, 0, 0.15)
   row.name = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   row.name:SetJustifyH("LEFT")
   row.name:SetWordWrap(false)
   row.pct = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   row.pct:SetJustifyH("RIGHT")
+  -- kleines goldenes "neu" links vor der Prozentzahl, Schriftgröße wie die Legende
+  row.newTag = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  row.newTag:SetJustifyH("RIGHT")
   row.track = f:CreateTexture(nil, "BORDER")
   row.track:SetColorTexture(0.14, 0.15, 0.2, 1)
   row.fill = f:CreateTexture(nil, "ARTWORK")
@@ -1215,8 +1213,8 @@ local function getRow(f, i)
 end
 
 local function hideRow(row)
-  row.highlight:Hide()
   row.name:Hide()
+  row.newTag:Hide()
   row.pct:Hide()
   row.track:Hide()
   row.fill:Hide()
@@ -1234,12 +1232,17 @@ end
 local function placeSegment(f, row, seg, y)
   row.name:ClearAllPoints()
   row.name:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y)
-  row.name:SetPoint("RIGHT", f, "RIGHT", -(PAD + PCT_W), 0)
+  -- ohne feste Breite passt sich die Prozentzahl dem Text an; "neu" hängt links daran
+  local isNew = seg.newBest == true
+  row.name:SetPoint("RIGHT", f, "RIGHT", -(PAD + PCT_W + (isNew and NEW_W or 0)), 0)
   row.pct:ClearAllPoints()
   row.pct:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, y)
-  row.pct:SetWidth(PCT_W)
   row.name:Show()
   row.pct:Show()
+  row.newTag:ClearAllPoints()
+  row.newTag:SetPoint("BOTTOMRIGHT", row.pct, "BOTTOMLEFT", -4, 1)
+  row.newTag:SetText("|cffffd100" .. L["STATS_NEW_TAG"] .. "|r")
+  row.newTag:SetShown(isNew)
 
   -- Boss weiß, Trash grau (Name aus der Abschnittslogik, z. B. "Trash vor <Boss>")
   if seg.kind == "boss" then
@@ -1294,11 +1297,6 @@ local function placeSegment(f, row, seg, y)
   end
 
   local bottom = barY - BAR_H
-  row.highlight:ClearAllPoints()
-  row.highlight:SetPoint("TOPLEFT", f, "TOPLEFT", 6, y + 3)
-  row.highlight:SetPoint("RIGHT", f, "RIGHT", -6, 0)
-  row.highlight:SetHeight(y + 3 - (bottom - 3))
-  row.highlight:SetShown(seg.newBest == true)
   return bottom - SEG_GAP
 end
 
@@ -1312,7 +1310,7 @@ local function applyWindowPosition(f)
   end
 end
 
--- Zeile "Bestwert · Schnitt · Läufe" (bei neuem Bestwert hervorgehoben)
+-- Zeile "Bestwert · Schnitt · Läufe" (bei neuem Bestwert "Neuer Bestwert!" in Gold)
 local function compareLine(result)
   local gray = "|cffaaaaaa"
   local parts = {}
@@ -1367,11 +1365,6 @@ function Stats:ShowWindow(result)
     f.heroText:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
     f.heroText:SetHeight(HERO_H)
     f.heroText:SetText(result.devourer and L["STATS_HERO_DEVOURER"] or L["STATS_HERO_MELEE"])
-    f.heroHighlight:ClearAllPoints()
-    f.heroHighlight:SetPoint("TOPLEFT", f, "TOPLEFT", 6, y + 3)
-    f.heroHighlight:SetPoint("RIGHT", f, "RIGHT", -6, 0)
-    f.heroHighlight:SetHeight(HERO_H + 6)
-    f.heroHighlight:SetShown(result.newBest.total == true)
     y = y - HERO_H - 2
 
     -- Bestwert · Schnitt · Anzahl Läufe

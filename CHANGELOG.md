@@ -10,7 +10,7 @@
 
 ### Changed
 
-- **Mythic+ window:** the end-of-run window now shows the result first. The title reads "Time on target", followed by your total as a large number with a short explanation, and then your best, average and number of runs. Every section is shown as a bar in its result color, with a white line marking your best for that section, and trash sections are shown in gray. A short legend explains the bars. Measurement and ratings are unchanged.
+- **Mythic+ window:** the end-of-run window now shows the result first. The title reads "Time on target", followed by your total as a large number with a short explanation, and then your best, average and number of runs. Every section is shown as a bar in its result color, with a white line marking your best for that section, and trash sections are shown in gray. A new best for a section is marked with a small gold "new" next to its percentage. A short legend explains the bars and markers. Measurement and ratings are unchanged.
 - The *Box size* setting is now called *Size*, because it applies to all display styles.
 - The settings section for the sound is now called *Leaving melee range* and also contains the flash.
 
