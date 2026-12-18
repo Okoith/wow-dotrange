@@ -130,16 +130,23 @@ local function buildOptions()
         type = "execute", order = 33, name = L["OPT_RESET_POSITION"], desc = L["OPT_RESET_POSITION_DESC"],
         func = function() ns.EditMode:ResetPosition() end,
       },
-      -- Sound beim Verlassen der Nahkampfreichweite (Sound.lua)
-      soundHeader = { type = "header", order = 40, name = L["OPT_SOUND"] },
+      -- Sound und Aufblinken beim Verlassen der Nahkampfreichweite (Sound.lua)
+      soundHeader = { type = "header", order = 40, name = L["OPT_LEAVE_MELEE"] },
       soundEnabled = {
         type = "toggle", order = 41, name = L["OPT_SOUND_LEFT"], desc = L["OPT_SOUND_LEFT_DESC"], width = "full",
         arg = { "rangeSound", "enabled" }, get = get, set = set,
       },
+      flashEnabled = {
+        type = "toggle", order = 41.1, name = L["OPT_FLASH"], desc = L["OPT_FLASH_DESC"], width = "full",
+        arg = { "flashOnLeave" }, get = get, set = set,
+      },
       soundTargetChange = {
         type = "toggle", order = 42, name = L["OPT_SOUND_TARGET_CHANGE"], desc = L["OPT_SOUND_TARGET_CHANGE_DESC"],
         width = "full",
-        disabled = function() return not ns.db.profile.rangeSound.enabled end,
+        disabled = function()
+          local p = ns.db.profile
+          return not p.rangeSound.enabled and not p.flashOnLeave
+        end,
         arg = { "rangeSound", "onTargetChange" }, get = get, set = set,
       },
       soundKit = {
@@ -163,6 +170,10 @@ local function buildOptions()
         type = "execute", order = 45, name = L["OPT_SOUND_PREVIEW"], desc = L["OPT_SOUND_PREVIEW_DESC"],
         func = function() ns.Sound:Preview() end,
       },
+      flashPreview = {
+        type = "execute", order = 46, name = L["OPT_FLASH_PREVIEW"], desc = L["OPT_FLASH_PREVIEW_DESC"],
+        func = function() ns.Sound.PreviewFlash() end,
+      },
       debugHeader = { type = "header", order = 90, name = L["OPT_DEBUG"] },
       debug = {
         type = "toggle", order = 91, name = L["OPT_DEBUG"], desc = L["OPT_DEBUG_DESC"], width = "full",
@@ -179,6 +190,22 @@ local function buildOptions()
   o.args.appearance = {
     type = "group", order = 2, name = L["TAB_APPEARANCE"],
     args = {
+      styleHeader = { type = "header", order = 1, name = L["OPT_STYLE"] },
+      style = {
+        type = "select", order = 2, name = L["OPT_STYLE"], desc = L["OPT_STYLE_DESC"],
+        values = function()
+          local values = {}
+          for _, style in ipairs(ns.Display.STYLES) do values[style] = L["STYLE_" .. style:upper()] end
+          return values
+        end,
+        sorting = ns.Display.STYLES,
+        arg = { "style" }, get = get, set = set,
+      },
+      barText = {
+        type = "toggle", order = 3, name = L["OPT_BAR_TEXT"], desc = L["OPT_BAR_TEXT_DESC"],
+        disabled = function() return ns.db.profile.style ~= "bar" end,
+        arg = { "barText" }, get = get, set = set,
+      },
       colorsHeader = { type = "header", order = 10, name = L["OPT_COLORS"] },
       colorMelee = {
         type = "color", order = 11, name = L["COLOR_MELEE"], desc = L["COLOR_MELEE_DESC"],

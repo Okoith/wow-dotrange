@@ -1,14 +1,16 @@
 local _, ns = ...
 
--- Sound beim Verlassen der Nahkampfreichweite (Zustand 3 = "melee" -> near/far/inactive).
+-- Sound und Aufblinken beim Verlassen der Nahkampfreichweite
+-- (Zustand 3 = "melee" -> near/far/inactive). Die Entscheidung fällt einmal (leftMelee)
+-- und gilt für beide Signale; jedes lässt sich einzeln ein- und ausschalten.
 --
--- Regeln:
+-- Regeln (für Sound und Aufblinken gleich):
 -- - Nur im Kampf (ns.inCombat), nie im Bearbeitungsmodus.
 -- - "Auch bei Zielwechsel" aus: kein Sound, wenn der Übergang durch PLAYER_TARGET_CHANGED,
 --   den Tod des Ziels oder ein fehlendes Ziel entsteht. Nach einem Zielwechsel zählt erst
 --   der nächste Übergang, nachdem der neue Zustand einmal sicher festgestellt wurde.
 -- - Geheimer Wert oder fehlgeschlagener pcall: kein Sound, nur Debug-Eintrag.
--- - Feste Sperre: nach einem Sound 1,0 s lang kein weiterer Sound (GetTime()).
+-- - Feste Sperre: nach einem Signal 1,0 s lang kein weiteres (GetTime()).
 --
 -- Es werden nur die Zustandszahlen von Display:Update() verglichen (0-3, nie geheim);
 -- Werte aus Unit-APIs laufen über Display.SafeBool (pcall + issecretvalue).
@@ -203,6 +205,12 @@ function Sound:Play(key, channel)
   return true, nil, usedKey, source
 end
 
+-- Button "Vorschau Aufblinken" in den Einstellungen (unabhängig von Kampf und Sperre)
+function Sound.PreviewFlash()
+  local flash, why = ns.Display.Flash()
+  ns.Debug:Add("rangeFlashPreview", { style = ns.Display.GetStyle(), flash = flash, why = why })
+end
+
 -- Button "Vorschau" in den Einstellungen
 function Sound:Preview()
   local cfg = ns.db.profile.rangeSound
@@ -235,11 +243,13 @@ end
 
 local function leftMelee(oldState, newState, targetPending, uncertain)
   local cfg = ns.db.profile.rangeSound
+  local flashOn = ns.db.profile.flashOnLeave == true
   local reason, reasonUnclear = cause(targetPending)
   local played, usedKey, source = false, nil, nil
+  local flash, flashWhy = false, nil
   local why
 
-  if not cfg.enabled then
+  if not cfg.enabled and not flashOn then
     why = "optionOff"
   elseif not ns.inCombat then
     why = "outOfCombat"
@@ -256,8 +266,18 @@ local function leftMelee(oldState, newState, targetPending, uncertain)
     elseif lastPlayed and t - lastPlayed < LOCK_SECONDS then
       why = "lock"
     else
-      played, why, usedKey, source = Sound:Play(cfg.sound, cfg.channel)
-      if played then lastPlayed = t end
+      -- Signal auslösen: Sound und Aufblinken nach derselben Entscheidung
+      if cfg.enabled then
+        played, why, usedKey, source = Sound:Play(cfg.sound, cfg.channel)
+      else
+        why = "soundOff"
+      end
+      if flashOn then
+        flash, flashWhy = ns.Display.Flash()
+      else
+        flashWhy = "flashOff"
+      end
+      if played or flash then lastPlayed = t end
     end
   end
 
@@ -274,13 +294,15 @@ local function leftMelee(oldState, newState, targetPending, uncertain)
     source = source,                  -- "kit" | "lsm" (nur wenn abgespielt wurde)
     key = usedKey,                    -- tatsächlich gespielter Schlüssel (nach Rückfall)
     channel = played and cfg.channel or nil,
+    flash = flash,                    -- Aufblinken gespielt (bool)
+    flashWhy = flashWhy,              -- Grund, falls nicht: flashOff / hidden / noAnimation / error
   })
 end
 
 -- Nach jeder Aktualisierung mit dem Zustand aus Display:Update() aufrufen
 function Sound:OnState(state)
   if ns.Display.editMode then
-    -- Bearbeitungsmodus: nie Sound; danach neu beginnen
+    -- Bearbeitungsmodus: nie Sound oder Aufblinken; danach neu beginnen
     prevState, targetChangePending = nil, false
     return
   end
